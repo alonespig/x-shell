@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffectEvent, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -30,6 +30,37 @@ import { night } from './night'
 import type { Listing, Doc, Profile } from '../shared'
 import { useApp, failed } from './store'
 
+function terminalTheme(light: boolean) {
+  const ink = light ? '#203345' : '#e5ecf5'
+  const green = light ? '#08735b' : '#63e1b6'
+  const blue = light ? '#155abd' : '#81baff'
+  const yellow = light ? '#905417' : '#f2bc83'
+  const red = light ? '#b53834' : '#ff9a96'
+  const cyan = light ? '#006d84' : '#7bd6ed'
+  const magenta = light ? '#8642aa' : '#c4a1ff'
+  return {
+    background: light ? '#fffefa00' : '#10151e00',
+    foreground: ink,
+    cursor: green,
+    selectionBackground: light ? '#b9dfed' : '#294965',
+    red,
+    brightRed: red,
+    green,
+    brightGreen: green,
+    blue,
+    brightBlue: blue,
+    yellow,
+    brightYellow: yellow,
+    cyan,
+    brightCyan: cyan,
+    magenta,
+    brightMagenta: magenta,
+    brightBlack: light ? '#536779' : '#90a0b3',
+    white: ink,
+    brightWhite: ink,
+  }
+}
+
 const Editor = lazy(() => import('./Editor'))
 const api = window.shell
 export function Scene() {
@@ -46,14 +77,16 @@ export function Session({
   active,
   pending,
   warning,
+  onEnd,
 }: {
   id: string
   profile: Profile
   active: boolean
   pending: boolean
   warning?: string
+  onEnd: (id: string, keepDraft: boolean, reason?: string) => void
 }) {
-  const { setDirty, disconnect } = useApp()
+  const { setDirty, light } = useApp()
   const [home, setHome] = useState(''),
     [hidden, reveal] = useState(false),
     [editing, editPath] = useState(false)
@@ -82,6 +115,11 @@ export function Session({
   const current = docs.find((d) => d.base.path === which)
   const selection = useRef(0)
   const dirty = docs.some((d) => d.base.content !== d.draft)
+  const ended = useEffectEvent((reason: string) => {
+    status(false)
+    if (dirty) notify('连接已断开。请复制未保存的内容，关闭此会话会丢弃草稿。')
+    onEnd(id, dirty, reason)
+  })
   useEffect(() => {
     setDirty(id, dirty)
   }, [id, dirty])
@@ -122,20 +160,7 @@ export function Session({
       allowTransparency: true,
       cursorBlink: true,
       scrollback: 8000,
-      theme: {
-        background: '#1d1f2900',
-        foreground: '#dce0ec',
-        cursor: '#b2cbff',
-        selectionBackground: '#505c85',
-        green: '#a3d6b0',
-        brightGreen: '#8edcb4',
-        brightBlue: '#95baff',
-        brightWhite: '#eef1f7',
-        blue: '#92b6f4',
-        yellow: '#edc494',
-        cyan: '#92d4da',
-        red: '#ff9f95',
-      },
+      theme: terminalTheme(light),
     }))
     const fit = new FitAddon()
     t.loadAddon(fit)
@@ -163,8 +188,7 @@ export function Session({
       if (e.id !== id) return
       if (e.type === 'data') t.write(e.data)
       if (e.type === 'closed') {
-        status(false)
-        disconnect(id)
+        ended(String(e.data))
         t.writeln('\r\n[断开] ' + String(e.data))
       }
     })
@@ -180,13 +204,24 @@ export function Session({
     api.resize(id, t.cols, t.rows)
     if (!current) t.focus()
   }, [active, pending, current?.base.path])
+  useEffect(() => {
+    if (terminal.current) terminal.current.options.theme = terminalTheme(light)
+  }, [light])
   function select(name: string) {
     selection.current++
     choose(name)
     compare(undefined)
   }
+  function returnToTerminal() {
+    select('')
+    terminal.current?.focus()
+  }
   async function open(path: string) {
     if (writing) return
+    if (docs.some((page) => page.base.path === path)) {
+      select(path)
+      return
+    }
     const token = ++selection.current
     report('')
     try {
@@ -296,9 +331,19 @@ export function Session({
         )}
       {docs.length > 0 && (
         <div className="bar">
-          <button className={'text ' + (!current ? 'selected' : '')} onClick={() => select('')}>
+          <button
+            className={'text back-terminal ' + (!current ? 'selected' : '')}
+            onClick={returnToTerminal}
+            title={current ? '收起编辑器并保留草稿 (Esc)' : '聚焦终端'}
+          >
             <WindowConsoleRegular fontSize={16} />
-            终端
+            {current ? (
+              <>
+                返回终端 <kbd>Esc</kbd>
+              </>
+            ) : (
+              '终端'
+            )}
           </button>
           <div className="files">
             {docs.map((p) => (
@@ -307,7 +352,7 @@ export function Session({
                   {p.base.path.split('/').pop()}
                   {p.draft !== p.base.content ? ' •' : ''}
                 </button>
-                <button className="ico" onClick={() => closeFile(p)}>
+                <button className="ico" title="关闭文件" onClick={() => closeFile(p)}>
                   <Dismiss16Regular />
                 </button>
               </div>
@@ -352,6 +397,15 @@ export function Session({
               {editing ? (
                 <form
                   className="dir-edit"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) editPath(false)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                      editPath(false)
+                      terminal.current?.focus()
+                    }
+                  }}
                   onSubmit={(e) => {
                     e.preventDefault()
                     editPath(false)
@@ -361,15 +415,23 @@ export function Session({
                   <input
                     autoFocus
                     onFocus={(e) => e.target.select()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') editPath(false)
-                    }}
-                    onBlur={() => editPath(false)}
                     aria-label="远程目录"
                     value={path}
                     onChange={(e) => address(e.target.value)}
                     placeholder="输入目录后回车"
                   />
+                  <button
+                    type="button"
+                    className="ico"
+                    title="取消输入 (Esc)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      editPath(false)
+                      terminal.current?.focus()
+                    }}
+                  >
+                    <Dismiss16Regular />
+                  </button>
                 </form>
               ) : (
                 <div className="crumbs">
@@ -448,7 +510,15 @@ export function Session({
             <Allotment vertical>
               <Allotment.Pane visible={!!current} minSize={155} preferredSize="62%">
                 {current && (
-                  <div className="editpane">
+                  <div
+                    className="editpane"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        returnToTerminal()
+                      }
+                    }}
+                  >
                     <div className="bar">
                       <span title={which}>{other ? '远程版本 ↔ 本地草稿' : which}</span>
                       <div className="grow" />

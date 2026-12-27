@@ -185,10 +185,10 @@ app.whenReady().then(() => {
     minWidth: 850,
     minHeight: 565,
     title: 'X-Shell',
-    backgroundColor: '#1d1f29',
+    backgroundColor: '#10151e',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#171820', symbolColor: '#c9ccda', height: 42 },
+    titleBarOverlay: { color: '#131923', symbolColor: '#c9ccda', height: 42 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -215,6 +215,13 @@ app.whenReady().then(() => {
   ipcMain.handle('request', async (e, method, id, arg) => {
     if (e.senderFrame !== win.webContents.mainFrame) throw Error('无效请求')
     switch (method) {
+      case 'theme':
+        win.setTitleBarOverlay(
+          id === true
+            ? { color: '#f1f4f6', symbolColor: '#324556' }
+            : { color: '#131923', symbolColor: '#cad8e7' },
+        )
+        return
       case 'profiles':
         return db
           .prepare('SELECT profile FROM hosts ORDER BY rowid DESC')

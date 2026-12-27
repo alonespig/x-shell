@@ -6,6 +6,7 @@ import 'monaco-editor/languages/definitions/ini/register'
 import 'monaco-editor/languages/definitions/shell/register'
 import 'monaco-editor/languages/definitions/dockerfile/register'
 import Worker from 'monaco-editor/editor/editor.worker.js?worker'
+import { useApp } from './store'
 import type { Doc } from '../shared'
 Object.assign(self, { MonacoEnvironment: { getWorker: () => new Worker() } })
 languages.register({ id: 'configuration' })
@@ -21,16 +22,28 @@ languages.setMonarchTokensProvider('configuration', {
     ],
   },
 })
-editor.defineTheme('shell', {
-  base: 'vs-dark',
-  inherit: true,
-  rules: [],
-  colors: {
-    'editor.background': '#1d1f29',
-    'editor.lineHighlightBackground': '#252936',
-    'editorLineNumber.foreground': '#858ba3',
-  },
-})
+for (const light of [false, true]) {
+  editor.defineTheme(light ? 'paper' : 'sea', {
+    base: light ? 'vs' : 'vs-dark',
+    inherit: true,
+    rules: [
+      { token: 'keyword', foreground: light ? '195FB0' : '81BAFF' },
+      { token: 'string', foreground: light ? '096D57' : '7BE0C0' },
+      { token: 'number', foreground: light ? '8D5114' : 'F2BC83' },
+      { token: 'comment', foreground: light ? '62707A' : '8CA1B5' },
+      { token: 'variable', foreground: light ? '834693' : 'CAA5FC' },
+    ],
+    colors: {
+      'editor.background': light ? '#fffefa' : '#10151e',
+      'editor.foreground': light ? '#203345' : '#e5ecf5',
+      'editor.lineHighlightBackground': light ? '#edf4f5' : '#172534',
+      'editorLineNumber.foreground': light ? '#61717e' : '#8599ae',
+      'editorLineNumber.activeForeground': light ? '#08735b' : '#63e1b6',
+      'editorCursor.foreground': light ? '#08735b' : '#63e1b6',
+      'editor.selectionBackground': light ? '#b9dfed' : '#294965',
+    },
+  })
+}
 export default function Editor({
   doc,
   initial,
@@ -44,6 +57,10 @@ export default function Editor({
   save: (value: string) => void
   other?: Doc
 }) {
+  const theme = useApp((state) => state.light) ? 'paper' : 'sea'
+  useEffect(() => {
+    editor.setTheme(theme)
+  }, [theme])
   const el = useRef<HTMLDivElement>(null),
     latest = useRef({ change, save })
   latest.current = { change, save }
@@ -57,9 +74,11 @@ export default function Editor({
             ? 'ini'
             : /Dockerfile$/.test(path)
               ? 'dockerfile'
-              : 'configuration'
+              : /\.txt$/i.test(path)
+                ? 'plaintext'
+                : 'configuration'
     const options = {
-      theme: 'shell',
+      theme,
       fontSize: 14,
       fontFamily: 'JetBrains Mono, Consolas, monospace',
       minimap: { enabled: false },

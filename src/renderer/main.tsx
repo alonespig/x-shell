@@ -10,9 +10,12 @@ import {
   Tab,
   TabList,
   webDarkTheme,
+  webLightTheme,
 } from '@fluentui/react-components'
 import {
   Add20Regular,
+  WeatherSunny20Regular,
+  WeatherMoon20Regular,
   Delete16Regular,
   Dismiss16Regular,
   Server20Regular,
@@ -37,7 +40,7 @@ import './style.css'
 
 const empty: Login = { id: '', label: '', host: '', port: 22, user: '', remember: false, key: false }
 const api = window.shell
-type TabInfo = { id: string; profile: Profile; pending: boolean; warning?: string }
+type TabInfo = { id: string; profile: Profile; pending: boolean; warning?: string; offline?: boolean }
 function App() {
   const [hosts, update] = useState<Profile[]>([]),
     [login, set] = useState<Login>(empty),
@@ -45,7 +48,10 @@ function App() {
     [sessions, tabs] = useState<TabInfo[]>([]),
     [active, activate] = useState(''),
     [busy, busyId] = useState('')
-  const { art, toggle, dirty, setDirty, closed } = useApp()
+  const { art, toggle, dirty, setDirty, light, switchTheme } = useApp()
+  useEffect(() => {
+    void api.call('theme', light)
+  }, [light])
   const [reveal, showPassword] = useState(false)
   const hostInput = useRef<HTMLInputElement>(null)
   const secretInput = useRef<HTMLInputElement>(null)
@@ -101,29 +107,40 @@ function App() {
       busyId('')
     }
   }
+  function endSession(id: string, keepDraft: boolean, reason?: string) {
+    tabs((old) =>
+      keepDraft
+        ? old.map((t) => (t.id === id ? { ...t, offline: true } : t))
+        : old.filter((t) => t.id !== id),
+    )
+    if (active !== id) return
+    activate('')
+    if (reason && reason !== '连接已关闭' && reason !== '连接已断开') warn('连接已断开。' + reason)
+    requestAnimationFrame(() => hostInput.current?.focus())
+  }
   async function close(id: string) {
     if (dirty.has(id) && !confirm('该会话有未保存的远程文件，仍要关闭？')) return
-    if (!dirty.has(id) && !closed.has(id) && !confirm('断开此 SSH 会话？')) return
+    if (!dirty.has(id) && !sessions.find((t) => t.id === id)?.offline && !confirm('断开此 SSH 会话？'))
+      return
     setDirty(id, false)
-    const rest = sessions.filter((x) => x.id !== id)
-    tabs(rest)
-    if (active === id) activate(rest.filter((t) => !t.pending).at(-1)?.id ?? '')
+    endSession(id, false)
     await api.call('close', id)
   }
   return (
     <FluentProvider
       theme={{
-        ...webDarkTheme,
-        colorBrandBackground: '#425b91',
-        colorBrandBackgroundHover: '#526ea7',
-        colorBrandBackgroundPressed: '#354a72',
-        colorCompoundBrandStroke: '#9ab9f4',
-        colorNeutralBackground1: '#242631',
-        colorNeutralBackground2: '#1c1e28',
-        colorNeutralStroke1: '#444756',
+        ...(light ? webLightTheme : webDarkTheme),
+        colorBrandBackground: light ? '#006e60' : '#116959',
+        colorBrandBackgroundHover: '#0b7966',
+        colorBrandBackgroundPressed: '#075447',
+        colorCompoundBrandStroke: light ? '#08735b' : '#63e1b6',
+        colorNeutralBackground1: light ? '#ffffff' : '#1c2533',
+        colorNeutralBackground2: light ? '#eff3f6' : '#171e29',
+        colorNeutralStroke1: light ? '#c0cbd3' : '#405066',
         fontFamilyBase: 'Segoe UI, Microsoft YaHei UI, sans-serif',
       }}
       className="app"
+      data-theme={light ? 'paper' : 'sea'}
     >
       <header>
         <button title="连接管理" className="brand" onClick={() => edit()}>
@@ -139,7 +156,7 @@ function App() {
             aria-hidden="true"
           >
             <path d="m4 5 7 7-7 7" />
-            <path d="M13 19h8" stroke="#ffbc8b" />
+            <path d="M13 19h8" stroke="var(--gold)" />
           </svg>
           X-Shell
         </button>
@@ -155,8 +172,9 @@ function App() {
                   }}
                   title={t.profile.user + '@' + t.profile.host}
                 >
-                  <i className={closed.has(t.id) ? 'off' : ''} />
+                  <i className={t.offline ? 'off' : ''} />
                   {t.profile.label}
+                  {t.offline && <small>离线草稿</small>}
                 </button>
                 <button className="ico" onClick={() => close(t.id)} title="关闭会话">
                   <Dismiss16Regular />
@@ -180,6 +198,13 @@ function App() {
             <Image20Regular />
           </button>
         )}
+        <button
+          className="ico theme-toggle"
+          title={light ? '切换到深海' : '切换到纸白'}
+          onClick={switchTheme}
+        >
+          {light ? <WeatherMoon20Regular /> : <WeatherSunny20Regular />}
+        </button>
       </header>
       <div className="welcome" hidden={!!active}>
         {hosts.length > 0 && (
@@ -363,7 +388,7 @@ function App() {
         </main>
       </div>
       {sessions.map((t) => (
-        <Session key={t.id} {...t} active={active === t.id} />
+        <Session key={t.id} {...t} onEnd={endSession} active={active === t.id} />
       ))}
     </FluentProvider>
   )

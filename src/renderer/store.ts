@@ -3,15 +3,15 @@ export const failed = (e: unknown) => String(e).replace(/^.*Error: /, '')
 type State = {
   art: boolean
   dirty: Set<string>
-  closed: Set<string>
+  light: boolean
   toggle: () => void
   setDirty: (id: string, b: boolean) => void
-  disconnect: (id: string) => void
+  switchTheme: () => void
 }
 export const useApp = create<State>((set, get) => ({
   art: localStorage.getItem('art') !== 'false',
   dirty: new Set(),
-  closed: new Set(),
+  light: localStorage.getItem('theme') === 'paper',
   toggle() {
     const art = !get().art
     localStorage.setItem('art', String(art))
@@ -24,7 +24,9 @@ export const useApp = create<State>((set, get) => ({
     window.shell.dirty(dirty.size > 0)
     set({ dirty })
   },
-  disconnect(id) {
-    set({ closed: new Set(get().closed).add(id) })
+  switchTheme() {
+    const light = !get().light
+    localStorage.setItem('theme', light ? 'paper' : 'sea')
+    set({ light })
   },
 }))

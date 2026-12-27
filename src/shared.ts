@@ -14,6 +14,7 @@ export type Entry = { name: string; dir: boolean; link: boolean; size: number }
 export type Listing = { path: string; entries: Entry[] }
 export type Doc = { path: string; content: string; hash: string }
 export type RequestMap = {
+  theme: [[boolean], void]
   profiles: [[], Profile[]]
   remove: [[string], void]
   selectKey: [[], { path: string; token: string } | null]
