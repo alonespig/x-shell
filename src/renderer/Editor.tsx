@@ -30,7 +30,7 @@ for (const id of themeIds) {
     inherit: true,
     rules: [
       { token: 'keyword', foreground: blue.slice(1) },
-      { token: 'string', foreground: active.slice(1) },
+      { token: 'string', foreground: (id === 'onyx' ? themes.onyx.brightGreen : active).slice(1) },
       { token: 'number', foreground: gold.slice(1) },
       { token: 'comment', foreground: muted.slice(1) },
       { token: 'variable', foreground: light ? '834693' : id === 'onyx' ? 'D782FF' : 'E6C2FF' },

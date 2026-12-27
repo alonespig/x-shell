@@ -126,7 +126,7 @@ header button,
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--active);
+  background: var(--green, var(--active));
   flex: none;
 }
 .tab i.off {
@@ -533,10 +533,9 @@ main {
   user-select: text;
 }
 .app[data-theme='onyx'] .login {
-  --active: #599dff;
-  --action: #245ec1;
-  --hover: #2d6acd;
-  --pressed: #194d9f;
+  --action: var(--colorBrandBackground);
+  --hover: var(--colorBrandBackgroundHover);
+  --pressed: var(--colorBrandBackgroundPressed);
   --onAction: #fff;
   --colorCompoundBrandBackground: var(--action);
   --colorCompoundBrandBackgroundHover: var(--hover);

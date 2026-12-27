@@ -34,7 +34,7 @@ import type { Listing, Doc, Profile } from '../shared'
 import { useApp, failed } from './store'
 
 function terminalTheme(theme: ThemeId) {
-  const { light, ink, active: green, blue, gold: yellow, bg, selection, muted } = themes[theme]
+  const { light, ink, active, blue, gold: yellow, bg, selection, muted } = themes[theme]
   const vivid = theme === 'onyx'
   const red = light ? '#b53834' : vivid ? '#ff585e' : '#ffb9b3'
   const cyan = light ? '#006d84' : vivid ? '#18d6f7' : '#9ce5f7'
@@ -42,13 +42,13 @@ function terminalTheme(theme: ThemeId) {
   return {
     background: bg + '00',
     foreground: ink,
-    cursor: green,
+    cursor: active,
     selectionBackground: selection,
     red,
     brightRed: vivid ? '#ff7671' : red,
-    green: vivid ? '#22d87a' : green,
-    brightGreen: green,
-    blue: vivid ? '#439aff' : blue,
+    green: vivid ? themes.onyx.green : active,
+    brightGreen: vivid ? themes.onyx.brightGreen : active,
+    blue: vivid ? active : blue,
     brightBlue: blue,
     yellow,
     brightYellow: vivid ? '#ffdb57' : yellow,
