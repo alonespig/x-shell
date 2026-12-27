@@ -10,12 +10,16 @@
     "dev": "electron-vite dev",
     "check": "tsc --noEmit",
     "build": "npm run check && electron-vite build",
-    "dist": "npm run build && electron-builder --win nsis --x64"
+    "dist": "npm run build && electron-builder --win nsis --x64",
+    "prebuild": "install-electron",
+    "predev": "install-electron"
   },
   "build": {
     "appId": "app.xshell.desktop",
     "files": [
-      "out/**/*"
+      "out/**/*",
+      "!**/node_modules/**/{PULL_REQUEST_TEMPLATE,CONTRIBUTING,CHANGELOG,SFTP,Porting-Buffer}.md",
+      "!**/node_modules/**/{.github,test,examples,doc,tools}/**/*"
     ],
     "directories": {
       "output": "release"
@@ -24,7 +28,7 @@
       "**/*.node"
     ],
     "win": {
-      "signAndEditExecutable": false,
+      "icon": "build/icon.ico",
       "target": "nsis"
     },
     "nsis": {
@@ -32,21 +36,30 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "X-Shell-Setup-${version}.exe"
-    }
+    },
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "extraResources": [
+      {
+        "from": "node_modules/monaco-editor/ThirdPartyNotices.txt",
+        "to": "licenses/Monaco-Notices.txt"
+      },
+      {
+        "from": "node_modules/@fontsource/jetbrains-mono/LICENSE",
+        "to": "licenses/JetBrains-Mono.txt"
+      },
+      {
+        "from": "out/renderer/THIRD-PARTY.txt",
+        "to": "licenses/Dependencies.txt"
+      },
+      {
+        "from": "node_modules/@fluentui/react-components/LICENSE",
+        "to": "licenses/Fluent.txt"
+      }
+    ]
   },
   "dependencies": {
-    "@fluentui/react-components": "^9.75.3",
-    "@fluentui/react-icons": "^2.0.348",
-    "@fontsource/jetbrains-mono": "^6.0.0",
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/addon-search": "^0.16.0",
-    "@xterm/xterm": "^6.0.0",
-    "allotment": "^1.20.6",
-    "monaco-editor": "^0.58.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "ssh2": "^2.0.0",
-    "zustand": "^5.1.1"
+    "ssh2": "^2.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
@@ -58,6 +71,17 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^5.9.3",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "@fluentui/react-components": "^9.75.3",
+    "@fluentui/react-icons": "^2.0.348",
+    "@fontsource/jetbrains-mono": "^6.0.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/xterm": "^6.0.0",
+    "allotment": "^1.20.6",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
   }
 }
