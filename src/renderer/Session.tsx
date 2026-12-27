@@ -1,3 +1,4 @@
+import { themes, type ThemeId } from '../themes'
 import { useEffectEvent, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Terminal } from '@xterm/xterm'
@@ -32,19 +33,16 @@ import { night } from './night'
 import type { Listing, Doc, Profile } from '../shared'
 import { useApp, failed } from './store'
 
-function terminalTheme(light: boolean) {
-  const ink = light ? '#203345' : '#e5ecf5'
-  const green = light ? '#08735b' : '#63e1b6'
-  const blue = light ? '#155abd' : '#81baff'
-  const yellow = light ? '#905417' : '#f2bc83'
-  const red = light ? '#b53834' : '#ff9a96'
-  const cyan = light ? '#006d84' : '#7bd6ed'
-  const magenta = light ? '#8642aa' : '#c4a1ff'
+function terminalTheme(theme: ThemeId) {
+  const { light, ink, active: green, blue, gold: yellow, bg, selection, muted } = themes[theme]
+  const red = light ? '#b53834' : '#ffb9b3'
+  const cyan = light ? '#006d84' : '#9ce5f7'
+  const magenta = light ? '#8642aa' : '#e6c2ff'
   return {
-    background: light ? '#fffefa00' : '#10151e00',
+    background: bg + '00',
     foreground: ink,
     cursor: green,
-    selectionBackground: light ? '#b9dfed' : '#294965',
+    selectionBackground: selection,
     red,
     brightRed: red,
     green,
@@ -57,7 +55,7 @@ function terminalTheme(light: boolean) {
     brightCyan: cyan,
     magenta,
     brightMagenta: magenta,
-    brightBlack: light ? '#536779' : '#90a0b3',
+    brightBlack: muted,
     white: ink,
     brightWhite: ink,
   }
@@ -88,7 +86,7 @@ export function Session({
   warning?: string
   onEnd: (id: string, keepDraft: boolean, reason?: string) => void
 }) {
-  const { setDirty, light } = useApp()
+  const { setDirty, theme } = useApp()
   const [home, setHome] = useState(''),
     [hidden, reveal] = useState(false),
     [editing, editPath] = useState(false)
@@ -162,7 +160,7 @@ export function Session({
       allowTransparency: true,
       cursorBlink: true,
       scrollback: 8000,
-      theme: terminalTheme(light),
+      theme: terminalTheme(theme),
     }))
     const fit = new FitAddon()
     t.loadAddon(fit)
@@ -207,8 +205,8 @@ export function Session({
     if (!current) t.focus()
   }, [active, pending, current?.base.path])
   useEffect(() => {
-    if (terminal.current) terminal.current.options.theme = terminalTheme(light)
-  }, [light])
+    if (terminal.current) terminal.current.options.theme = terminalTheme(theme)
+  }, [theme])
   function select(name: string) {
     selection.current++
     choose(name)

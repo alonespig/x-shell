@@ -1,3 +1,4 @@
+import { themes, resolveTheme } from '../themes'
 import {
   app,
   BrowserWindow,
@@ -202,10 +203,10 @@ app.whenReady().then(() => {
     minWidth,
     minHeight,
     title: 'X-Shell',
-    backgroundColor: '#10151e',
+    backgroundColor: themes.mist.bg,
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#131923', symbolColor: '#c9ccda', height: 42 },
+    titleBarOverlay: { color: themes.mist.base, symbolColor: themes.mist.sub, height: 42 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -234,13 +235,12 @@ app.whenReady().then(() => {
     switch (method) {
       case 'fig':
         return fig(id)
-      case 'theme':
-        win.setTitleBarOverlay(
-          id === true
-            ? { color: '#f1f4f6', symbolColor: '#324556' }
-            : { color: '#131923', symbolColor: '#cad8e7' },
-        )
+      case 'theme': {
+        const colors = themes[resolveTheme(id)]
+        win.setTitleBarOverlay({ color: colors.base, symbolColor: colors.sub })
+        win.setBackgroundColor(colors.bg)
         return
+      }
       case 'profiles':
         return db
           .prepare('SELECT profile FROM hosts ORDER BY rowid DESC')

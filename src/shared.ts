@@ -1,3 +1,4 @@
+import type { ThemeId } from './themes'
 export type Profile = {
   id: string
   label: string
@@ -37,7 +38,7 @@ export type QueryKind =
   'containers' | 'allContainers' | 'services' | 'images' | 'branches' | 'remotes' | 'scripts'
 export type NameQuery = { kind: QueryKind; cwd: string }
 export type RequestMap = {
-  theme: [[boolean], void]
+  theme: [[ThemeId], void]
   profiles: [[], Profile[]]
   remove: [[string], void]
   selectKey: [[], { path: string; token: string } | null]

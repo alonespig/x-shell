@@ -1,17 +1,18 @@
+import { resolveTheme, type ThemeId } from '../themes'
 import { create } from 'zustand'
 export const failed = (e: unknown) => String(e).replace(/^.*Error: /, '')
 type State = {
   art: boolean
   dirty: Set<string>
-  light: boolean
+  theme: ThemeId
   toggle: () => void
   setDirty: (id: string, b: boolean) => void
-  switchTheme: () => void
+  switchTheme: (theme: ThemeId) => void
 }
 export const useApp = create<State>((set, get) => ({
   art: localStorage.getItem('art') !== 'false',
   dirty: new Set(),
-  light: localStorage.getItem('theme') === 'paper',
+  theme: resolveTheme(localStorage.getItem('theme')),
   toggle() {
     const art = !get().art
     localStorage.setItem('art', String(art))
@@ -24,9 +25,8 @@ export const useApp = create<State>((set, get) => ({
     window.shell.dirty(dirty.size > 0)
     set({ dirty })
   },
-  switchTheme() {
-    const light = !get().light
-    localStorage.setItem('theme', light ? 'paper' : 'sea')
-    set({ light })
+  switchTheme(theme) {
+    localStorage.setItem('theme', theme)
+    set({ theme })
   },
 }))

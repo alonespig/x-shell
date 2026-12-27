@@ -1,3 +1,5 @@
+import { themes, themeIds } from '../themes'
+import type { CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -14,8 +16,8 @@ import {
 } from '@fluentui/react-components'
 import {
   Add20Regular,
-  WeatherSunny20Regular,
-  WeatherMoon20Regular,
+  Color20Regular,
+  Checkmark16Regular,
   Delete16Regular,
   Dismiss16Regular,
   Server20Regular,
@@ -49,10 +51,17 @@ function App() {
     [sessions, tabs] = useState<TabInfo[]>([]),
     [active, activate] = useState(''),
     [busy, busyId] = useState('')
-  const { art, toggle, dirty, setDirty, light, switchTheme } = useApp()
+  const { art, toggle, dirty, setDirty, theme, switchTheme } = useApp()
+  const colors = themes[theme]
+  const { light } = colors
+  const palette = Object.fromEntries(
+    Object.entries(colors)
+      .filter(([, v]) => typeof v === 'string' && v.startsWith('#'))
+      .map(([key, v]) => ['--' + key, v]),
+  ) as CSSProperties
   useEffect(() => {
-    void api.call('theme', light)
-  }, [light])
+    void api.call('theme', theme)
+  }, [theme])
   const [reveal, showPassword] = useState(false)
   const hostInput = useRef<HTMLInputElement>(null)
   const secretInput = useRef<HTMLInputElement>(null)
@@ -137,14 +146,18 @@ function App() {
         colorBrandBackground: light ? '#006e60' : '#116959',
         colorBrandBackgroundHover: '#0b7966',
         colorBrandBackgroundPressed: '#075447',
-        colorCompoundBrandStroke: light ? '#08735b' : '#63e1b6',
-        colorNeutralBackground1: light ? '#ffffff' : '#1c2533',
-        colorNeutralBackground2: light ? '#eff3f6' : '#171e29',
-        colorNeutralStroke1: light ? '#c0cbd3' : '#405066',
+        colorCompoundBrandStroke: colors.active,
+        colorNeutralBackground1: colors.pop,
+        colorNeutralBackground2: colors.side,
+        colorNeutralStroke1: colors.stroke,
+        colorNeutralBackgroundDisabled: colors.base,
+        colorNeutralForegroundDisabled: colors.muted,
+        colorNeutralBackground1Hover: colors.picked,
         fontFamilyBase: 'Segoe UI, Microsoft YaHei UI, sans-serif',
       }}
       className="app"
-      data-theme={light ? 'paper' : 'sea'}
+      data-theme={theme}
+      style={{ ...palette, colorScheme: light ? 'light' : 'dark' }}
     >
       <header>
         <button title="连接管理" className="brand" onClick={() => edit()}>
@@ -204,11 +217,38 @@ function App() {
         )}
         <button
           className="ico theme-toggle"
-          title={light ? '切换到深海' : '切换到纸白'}
-          onClick={switchTheme}
+          popoverTarget="theme-picker"
+          title={'界面配色 · ' + colors.label}
+          aria-label="界面配色"
         >
-          {light ? <WeatherMoon20Regular /> : <WeatherSunny20Regular />}
+          <Color20Regular />
         </button>
+        <div id="theme-picker" popover="auto" role="group" aria-label="选择配色">
+          {themeIds.map((id) => (
+            <button
+              key={id}
+              aria-pressed={theme === id}
+              onClick={(e) => {
+                switchTheme(id)
+                e.currentTarget.parentElement?.hidePopover()
+              }}
+            >
+              <span
+                className="swatch"
+                aria-hidden
+                style={{
+                  background: themes[id].bg,
+                  color: themes[id].active,
+                  borderColor: themes[id].line,
+                }}
+              >
+                &gt;_
+              </span>
+              {themes[id].label}
+              {theme === id && <Checkmark16Regular />}
+            </button>
+          ))}
+        </div>
       </header>
       <div className="welcome" hidden={!!active}>
         {hosts.length > 0 && (

@@ -1,3 +1,4 @@
+import { themes, themeIds } from '../themes'
 import { useEffect, useRef } from 'react'
 import { editor, KeyCode, KeyMod, languages } from 'monaco-editor/editor'
 import 'monaco-editor/features/register.all'
@@ -22,25 +23,29 @@ languages.setMonarchTokensProvider('configuration', {
     ],
   },
 })
-for (const light of [false, true]) {
-  editor.defineTheme(light ? 'paper' : 'sea', {
+for (const id of themeIds) {
+  const { light, bg, ink, current, muted, active, selection, blue, gold, pop, line } = themes[id]
+  editor.defineTheme(id, {
     base: light ? 'vs' : 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'keyword', foreground: light ? '195FB0' : '81BAFF' },
-      { token: 'string', foreground: light ? '096D57' : '7BE0C0' },
-      { token: 'number', foreground: light ? '8D5114' : 'F2BC83' },
-      { token: 'comment', foreground: light ? '62707A' : '8CA1B5' },
-      { token: 'variable', foreground: light ? '834693' : 'CAA5FC' },
+      { token: 'keyword', foreground: blue.slice(1) },
+      { token: 'string', foreground: active.slice(1) },
+      { token: 'number', foreground: gold.slice(1) },
+      { token: 'comment', foreground: muted.slice(1) },
+      { token: 'variable', foreground: light ? '834693' : 'E6C2FF' },
     ],
     colors: {
-      'editor.background': light ? '#fffefa' : '#10151e',
-      'editor.foreground': light ? '#203345' : '#e5ecf5',
-      'editor.lineHighlightBackground': light ? '#edf4f5' : '#172534',
-      'editorLineNumber.foreground': light ? '#61717e' : '#8599ae',
-      'editorLineNumber.activeForeground': light ? '#08735b' : '#63e1b6',
-      'editorCursor.foreground': light ? '#08735b' : '#63e1b6',
-      'editor.selectionBackground': light ? '#b9dfed' : '#294965',
+      'editor.background': bg,
+      'editor.foreground': ink,
+      'editor.lineHighlightBackground': current,
+      'editorLineNumber.foreground': muted,
+      'editorLineNumber.activeForeground': active,
+      'editorCursor.foreground': active,
+      'editor.selectionBackground': selection,
+      'editorWidget.background': pop,
+      'editorWidget.border': line,
+      'editorGutter.background': bg,
     },
   })
 }
@@ -57,7 +62,7 @@ export default function Editor({
   save: (value: string) => void
   other?: Doc
 }) {
-  const theme = useApp((state) => state.light) ? 'paper' : 'sea'
+  const theme = useApp((state) => state.theme)
   useEffect(() => {
     editor.setTheme(theme)
   }, [theme])
