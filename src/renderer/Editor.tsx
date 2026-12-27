@@ -33,7 +33,7 @@ for (const id of themeIds) {
       { token: 'string', foreground: active.slice(1) },
       { token: 'number', foreground: gold.slice(1) },
       { token: 'comment', foreground: muted.slice(1) },
-      { token: 'variable', foreground: light ? '834693' : 'E6C2FF' },
+      { token: 'variable', foreground: light ? '834693' : id === 'onyx' ? 'D782FF' : 'E6C2FF' },
     ],
     colors: {
       'editor.background': bg,
@@ -63,9 +63,12 @@ export default function Editor({
   other?: Doc
 }) {
   const theme = useApp((state) => state.theme)
+  const fontWeight = theme === 'onyx' ? '500' : '400'
+  const panes = useRef<editor.ICodeEditor[]>([])
   useEffect(() => {
     editor.setTheme(theme)
-  }, [theme])
+    for (const pane of panes.current) pane.updateOptions({ fontWeight })
+  }, [theme, fontWeight])
   const el = useRef<HTMLDivElement>(null),
     latest = useRef({ change, save })
   latest.current = { change, save }
@@ -84,6 +87,7 @@ export default function Editor({
                 : 'configuration'
     const options = {
       theme,
+      fontWeight,
       fontSize: 14,
       fontFamily: 'JetBrains Mono, Consolas, monospace',
       minimap: { enabled: false },
@@ -100,12 +104,14 @@ export default function Editor({
       : undefined
     if (base && diff) diff.setModel({ original: base, modified: model })
     const view = diff?.getModifiedEditor() ?? editor.create(el.current!, { ...options, model })
+    panes.current = diff ? [diff.getOriginalEditor(), view] : [view]
     model.onDidChangeContent(() => latest.current.change(model.getValue(undefined, true)))
     view.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () =>
       latest.current.save(model.getValue(undefined, true)),
     )
     view.focus()
     return () => {
+      panes.current = []
       if (diff) diff.dispose()
       else view.dispose()
       model.dispose()

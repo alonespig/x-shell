@@ -35,29 +35,30 @@ import { useApp, failed } from './store'
 
 function terminalTheme(theme: ThemeId) {
   const { light, ink, active: green, blue, gold: yellow, bg, selection, muted } = themes[theme]
-  const red = light ? '#b53834' : '#ffb9b3'
-  const cyan = light ? '#006d84' : '#9ce5f7'
-  const magenta = light ? '#8642aa' : '#e6c2ff'
+  const vivid = theme === 'onyx'
+  const red = light ? '#b53834' : vivid ? '#ff585e' : '#ffb9b3'
+  const cyan = light ? '#006d84' : vivid ? '#18d6f7' : '#9ce5f7'
+  const magenta = light ? '#8642aa' : vivid ? '#d782ff' : '#e6c2ff'
   return {
     background: bg + '00',
     foreground: ink,
     cursor: green,
     selectionBackground: selection,
     red,
-    brightRed: red,
-    green,
+    brightRed: vivid ? '#ff7671' : red,
+    green: vivid ? '#22d87a' : green,
     brightGreen: green,
-    blue,
+    blue: vivid ? '#439aff' : blue,
     brightBlue: blue,
     yellow,
-    brightYellow: yellow,
+    brightYellow: vivid ? '#ffdb57' : yellow,
     cyan,
-    brightCyan: cyan,
+    brightCyan: vivid ? '#45ecff' : cyan,
     magenta,
-    brightMagenta: magenta,
+    brightMagenta: vivid ? '#f092ff' : magenta,
     brightBlack: muted,
     white: ink,
-    brightWhite: ink,
+    brightWhite: vivid ? '#ffffff' : ink,
   }
 }
 
@@ -205,7 +206,10 @@ export function Session({
     if (!current) t.focus()
   }, [active, pending, current?.base.path])
   useEffect(() => {
-    if (terminal.current) terminal.current.options.theme = terminalTheme(theme)
+    if (terminal.current) {
+      terminal.current.options.theme = terminalTheme(theme)
+      terminal.current.options.fontWeight = theme === 'onyx' ? 500 : 400
+    }
   }, [theme])
   function select(name: string) {
     selection.current++

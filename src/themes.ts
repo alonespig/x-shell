@@ -21,6 +21,27 @@ const paper = {
   current: '#edf4f5',
 }
 export const themes = {
+  onyx: {
+    label: '曜黑',
+    light: false,
+    base: '#101114',
+    side: '#15161a',
+    bg: '#090a0c',
+    line: '#2b2d33',
+    pop: '#1d1f24',
+    track: '#0e0f12',
+    ink: '#fafbff',
+    sub: '#e6e9f0',
+    muted: '#aeb6c5',
+    blue: '#62baff',
+    active: '#39e793',
+    gold: '#ffbf46',
+    picked: '#163557',
+    stroke: '#575f6e',
+    dim: '#737e90',
+    selection: '#214675',
+    current: '#181b21',
+  },
   mist: {
     label: '雾蓝',
     light: false,
@@ -68,5 +89,5 @@ export const themes = {
 export type ThemeId = keyof typeof themes
 export const themeIds = Object.keys(themes) as ThemeId[]
 export function resolveTheme(value: unknown): ThemeId {
-  return themeIds.find((id) => id === value) ?? 'mist'
+  return themeIds.find((id) => id === value) ?? 'onyx'
 }

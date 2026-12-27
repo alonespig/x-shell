@@ -39,6 +39,7 @@ import { failed, useApp } from './store'
 import 'allotment/dist/style.css'
 import '@xterm/xterm/css/xterm.css'
 import '@fontsource/jetbrains-mono/latin-400.css'
+import '@fontsource/jetbrains-mono/latin-500.css'
 import './style.css'
 
 const empty: Login = { id: '', label: '', host: '', port: 22, user: '', remember: false, key: false }

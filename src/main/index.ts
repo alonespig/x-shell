@@ -203,10 +203,10 @@ app.whenReady().then(() => {
     minWidth,
     minHeight,
     title: 'X-Shell',
-    backgroundColor: themes.mist.bg,
+    backgroundColor: themes.onyx.bg,
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: themes.mist.base, symbolColor: themes.mist.sub, height: 42 },
+    titleBarOverlay: { color: themes.onyx.base, symbolColor: themes.onyx.sub, height: 42 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

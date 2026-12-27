@@ -532,7 +532,18 @@ main {
   margin: 11px 9px 4px 16px;
   user-select: text;
 }
-.app:not([data-theme='mist']) .console .scene {
+.app[data-theme='onyx'] {
+  --hover: #66efa9;
+  --pressed: #20c87c;
+  --onAction: #071c12;
+}
+.app[data-theme='onyx'] :is(.hints code, .prediction, .entry, .crumbs button) {
+  font-weight: 500;
+}
+.app[data-theme='onyx'] .hints {
+  outline: 1px solid #383d45;
+}
+.app:is([data-theme='paper'], [data-theme='glacier']) .console .scene {
   opacity: 0.12;
 }
 .term .xterm .xterm-viewport {
@@ -817,7 +828,7 @@ footer > svg {
 .theme-toggle {
   margin-right: 6px;
 }
-.app:not([data-theme='mist']) .hints {
+.app:is([data-theme='paper'], [data-theme='glacier']) .hints {
   box-shadow:
     0 5px 18px #162d411f,
     0 1px 5px #162d411f;
