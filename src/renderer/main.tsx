@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Button,
   Checkbox,
@@ -17,10 +17,17 @@ import {
   Dismiss16Regular,
   Server20Regular,
   FolderOpen20Regular,
-  PlugConnected20Regular,
-  WindowConsole20Regular,
+  ArrowRight20Regular,
+  Eye20Regular,
+  EyeOff20Regular,
+  Key16Regular,
+  LockClosed16Regular,
+  Image20Regular,
+  Person16Regular,
+  Tag16Regular,
 } from '@fluentui/react-icons'
-import { Session, Scene } from './Session'
+import { Session } from './Session'
+import { Landscape } from './Landscape'
 import type { Profile, Login } from '../shared'
 import { failed, useApp } from './store'
 import 'allotment/dist/style.css'
@@ -38,7 +45,10 @@ function App() {
     [sessions, tabs] = useState<TabInfo[]>([]),
     [active, activate] = useState(''),
     [busy, busyId] = useState('')
-  const { art, dirty, setDirty, closed } = useApp()
+  const { art, toggle, dirty, setDirty, closed } = useApp()
+  const [reveal, showPassword] = useState(false)
+  const hostInput = useRef<HTMLInputElement>(null)
+  const secretInput = useRef<HTMLInputElement>(null)
   const refresh = () =>
     api
       .call('profiles')
@@ -52,12 +62,15 @@ function App() {
   }
   function edit(p: Login = empty) {
     if (busy) return
+    showPassword(false)
     set(p)
     activate('')
     warn('')
+    requestAnimationFrame(() => (p.id ? secretInput : hostInput).current?.focus())
   }
   async function connect() {
     if (busy) return
+    showPassword(false)
     const id = crypto.randomUUID()
     const { password, keyToken, ...profile } = login
     tabs((old) => [...old, { id, profile, pending: true }])
@@ -102,7 +115,20 @@ function App() {
     >
       <header>
         <button title="连接管理" className="brand" onClick={() => edit()}>
-          <WindowConsole20Regular />
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4 5 7 7-7 7" />
+            <path d="M13 19h8" stroke="#ffbc8b" />
+          </svg>
           X-Shell
         </button>
         <div className="tabs">
@@ -110,7 +136,13 @@ function App() {
             .filter((t) => !t.pending)
             .map((t) => (
               <div key={t.id} className={'tab ' + (active === t.id ? 'active' : '')}>
-                <button onClick={() => activate(t.id)} title={t.profile.user + '@' + t.profile.host}>
+                <button
+                  onClick={() => {
+                    showPassword(false)
+                    activate(t.id)
+                  }}
+                  title={t.profile.user + '@' + t.profile.host}
+                >
                   <i className={closed.has(t.id) ? 'off' : ''} />
                   {t.profile.label}
                 </button>
@@ -120,164 +152,199 @@ function App() {
               </div>
             ))}
         </div>
-        <button className="ico" title="新建连接" onClick={() => edit()}>
-          <Add20Regular />
-        </button>
+        {(sessions.length > 0 || login.id) && (
+          <button className="ico" title="新建连接" onClick={() => edit()}>
+            <Add20Regular />
+          </button>
+        )}
+        {!active && (
+          <button
+            className="ico art-toggle"
+            title={art ? '隐藏背景画' : '显示背景画'}
+            aria-pressed={art}
+            onClick={toggle}
+          >
+            <Image20Regular />
+          </button>
+        )}
       </header>
       <div className="welcome" hidden={!!active}>
-        <aside>
-          <div className="bar">
-            <strong>我的服务器</strong>
-            <div className="grow" />
-            <button className="ico" title="新增服务器" onClick={() => edit()}>
-              <Add20Regular />
-            </button>
-          </div>
-          <div className="entries">
-            {hosts.length === 0 && <p>连接成功后，服务器会显示在这里。</p>}
-            {hosts.map((p) => (
-              <div className={'saved ' + (login.id === p.id ? 'selected' : '')} key={p.id}>
-                <button onClick={() => edit(p)}>
-                  <Server20Regular />
-                  <span>
-                    {p.label}
-                    <small>
-                      {p.user}@{p.host}
-                    </small>
-                  </span>
-                </button>
-                <button
-                  className="ico"
-                  title="移除记录"
-                  disabled={!!busy}
-                  onClick={async () => {
-                    if (confirm('移除这条本地连接记录及保存的凭据？')) {
-                      await api.call('remove', p.id)
-                      edit()
-                      void refresh()
-                    }
-                  }}
-                >
-                  <Delete16Regular />
-                </button>
-              </div>
-            ))}
-          </div>
-        </aside>
-        <main>
-          {art && <Scene />}
-          <form
-            className="login"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void connect()
-            }}
-          >
-            <h1>{login.id ? '连接服务器' : '新建 SSH 连接'}</h1>
-            <fieldset disabled={!!busy}>
-              <div className="cols">
-                <Field label="主机地址">
-                  <Input
-                    autoFocus
-                    required
-                    placeholder="IP 或域名"
-                    value={login.host}
-                    onChange={(_, d) => patch({ host: d.value })}
-                  />
-                </Field>
-                <Field label="端口">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={65535}
-                    required
-                    value={String(login.port || '')}
-                    onChange={(_, d) => patch({ port: Number(d.value) })}
-                  />
-                </Field>
-              </div>
-              <div className="cols equal">
-                <Field label="用户名">
-                  <Input
-                    required
-                    placeholder="登录账号"
-                    value={login.user}
-                    onChange={(_, d) => patch({ user: d.value })}
-                  />
-                </Field>
-                <Field label="连接名称">
-                  <Input
-                    placeholder="可选"
-                    value={login.label}
-                    onChange={(_, d) => patch({ label: d.value })}
-                  />
-                </Field>
-              </div>
-              <TabList
-                size="small"
-                selectedValue={login.key ? 'key' : 'pass'}
-                onTabSelect={(_, d) => patch({ key: d.value === 'key', password: '' })}
-              >
-                <Tab value="pass">密码</Tab>
-                <Tab value="key">SSH 私钥</Tab>
-              </TabList>
-              {login.key && (
-                <Button
-                  type="button"
-                  icon={<FolderOpen20Regular />}
-                  onClick={async () => {
-                    const key = await api.call('selectKey')
-                    if (key) patch({ keyPath: key.path, keyToken: key.token })
-                  }}
-                >
-                  {login.keyPath || '选择本地私钥'}
-                </Button>
-              )}
-              <Input
-                type="password"
-                aria-label="认证口令"
-                autoComplete="off"
-                placeholder={
-                  login.remember && hosts.some((p) => p.id === login.id && p.remember)
-                    ? '留空使用已保存的凭据'
-                    : login.key
-                      ? '私钥口令（可选）'
-                      : '服务器密码'
-                }
-                value={login.password ?? ''}
-                onChange={(_, d) => patch({ password: d.value })}
-              />
-              <Checkbox
-                label="在此设备上加密保存口令"
-                checked={login.remember}
-                onChange={(_, d) => patch({ remember: !!d.checked })}
-              />
-            </fieldset>
-            {error && (
-              <div className="error" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="actions">
-              {busy ? (
-                <Button type="button" onClick={() => api.call('close', busy)}>
-                  取消连接
-                </Button>
-              ) : login.id ? (
-                <Button type="button" onClick={() => edit()}>
-                  新建
-                </Button>
-              ) : null}
-              <Button
-                type="submit"
-                appearance="primary"
-                disabled={!!busy}
-                icon={busy ? <Spinner size="tiny" /> : <PlugConnected20Regular />}
-              >
-                {busy ? '正在连接' : '连接'}
-              </Button>
+        {hosts.length > 0 && (
+          <aside>
+            <div className="bar">
+              <strong>我的服务器</strong>
+              <div className="grow" />
             </div>
-          </form>
+            <div className="entries">
+              {hosts.map((p) => (
+                <div className={'saved ' + (login.id === p.id ? 'selected' : '')} key={p.id}>
+                  <button onClick={() => edit(p)}>
+                    <Server20Regular />
+                    <span>
+                      {p.label}
+                      <small>
+                        {p.user}@{p.host}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    className="ico"
+                    title="移除记录"
+                    disabled={!!busy}
+                    onClick={async () => {
+                      if (confirm('移除这条本地连接记录及保存的凭据？')) {
+                        await api.call('remove', p.id)
+                        edit()
+                        void refresh()
+                      }
+                    }}
+                  >
+                    <Delete16Regular />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </aside>
+        )}
+        <main>
+          <div className="login-pane">
+            <form
+              className="login"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void connect()
+              }}
+            >
+              <h1>{login.id ? '连接服务器' : '新建 SSH 连接'}</h1>
+              <fieldset disabled={!!busy}>
+                <div className="cols">
+                  <Field label="主机地址">
+                    <Input
+                      ref={hostInput}
+                      contentBefore={<Server20Regular />}
+                      autoFocus
+                      required
+                      placeholder="IP 或域名"
+                      value={login.host}
+                      onChange={(_, d) => patch({ host: d.value })}
+                    />
+                  </Field>
+                  <Field label="端口">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      required
+                      value={String(login.port || '')}
+                      onChange={(_, d) => patch({ port: Number(d.value) })}
+                    />
+                  </Field>
+                </div>
+                <div className="cols equal">
+                  <Field label="用户名">
+                    <Input
+                      contentBefore={<Person16Regular />}
+                      required
+                      placeholder="登录账号"
+                      value={login.user}
+                      onChange={(_, d) => patch({ user: d.value })}
+                    />
+                  </Field>
+                  <Field label="连接名称">
+                    <Input
+                      contentBefore={<Tag16Regular />}
+                      placeholder="可选"
+                      value={login.label}
+                      onChange={(_, d) => patch({ label: d.value })}
+                    />
+                  </Field>
+                </div>
+                <TabList
+                  size="small"
+                  selectedValue={login.key ? 'key' : 'pass'}
+                  aria-label="认证方式"
+                  onTabSelect={(_, d) => {
+                    if (login.key === (d.value === 'key')) return
+                    showPassword(false)
+                    patch({ key: d.value === 'key', password: '' })
+                  }}
+                >
+                  <Tab icon={<LockClosed16Regular />} value="pass">
+                    密码
+                  </Tab>
+                  <Tab icon={<Key16Regular />} value="key">
+                    SSH 私钥
+                  </Tab>
+                </TabList>
+                {login.key && (
+                  <Button
+                    type="button"
+                    className="key-picker"
+                    icon={<FolderOpen20Regular />}
+                    onClick={async () => {
+                      const key = await api.call('selectKey')
+                      if (key) patch({ keyPath: key.path, keyToken: key.token })
+                    }}
+                  >
+                    <span title={login.keyPath}>{login.keyPath || '选择本地私钥'}</span>
+                  </Button>
+                )}
+                <Input
+                  ref={secretInput}
+                  type={reveal ? 'text' : 'password'}
+                  contentAfter={
+                    <button
+                      className="ico"
+                      type="button"
+                      aria-label={reveal ? '隐藏口令' : '显示口令'}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => showPassword(!reveal)}
+                    >
+                      {reveal ? <EyeOff20Regular /> : <Eye20Regular />}
+                    </button>
+                  }
+                  aria-label="认证口令"
+                  autoComplete="off"
+                  placeholder={
+                    login.remember && hosts.some((p) => p.id === login.id && p.remember)
+                      ? '留空使用已保存的凭据'
+                      : login.key
+                        ? '私钥口令（可选）'
+                        : '服务器密码'
+                  }
+                  value={login.password ?? ''}
+                  onChange={(_, d) => patch({ password: d.value })}
+                />
+                <Checkbox
+                  label="在本机加密保存口令"
+                  checked={login.remember}
+                  onChange={(_, d) => patch({ remember: !!d.checked })}
+                />
+              </fieldset>
+              {error && (
+                <div className="error" role="alert">
+                  {error}
+                </div>
+              )}
+              <div className="actions">
+                {busy ? (
+                  <Button type="button" onClick={() => api.call('close', busy)}>
+                    取消连接
+                  </Button>
+                ) : null}
+                <Button
+                  type="submit"
+                  appearance="primary"
+                  disabled={!!busy}
+                  iconPosition="after"
+                  icon={busy ? <Spinner size="tiny" /> : <ArrowRight20Regular />}
+                >
+                  {busy ? '正在连接' : '连接'}
+                </Button>
+              </div>
+            </form>
+          </div>
+          {art && <Landscape />}
         </main>
       </div>
       {sessions.map((t) => (

@@ -165,11 +165,15 @@ header button,
 .grow {
   flex: 1;
 }
+
+.art-toggle {
+  margin-left: auto;
+}
 .welcome {
-  display: grid;
-  grid-template-columns: 243px 1fr;
+  display: flex;
   flex: 1;
   min-height: 0;
+  background: #181a22;
 }
 aside {
   display: flex;
@@ -178,9 +182,23 @@ aside {
   background: var(--side);
   min-height: 0;
 }
+
 .welcome aside {
-  border-right: 1px solid var(--base);
-  padding: 10px 4px;
+  width: clamp(192px, 19vw, 256px);
+  flex: none;
+  background: #1e202a;
+  border-right: 1px solid #2b2e3a;
+  padding: 12px 4px;
+}
+.welcome .bar strong {
+  font-size: 13px;
+  color: #bbc0d0;
+}
+.saved .ico {
+  opacity: 0;
+}
+.saved:is(:hover, :focus-within) .ico {
+  opacity: 1;
 }
 .bar {
   min-height: 39px;
@@ -195,13 +213,6 @@ aside {
   overflow: auto;
   flex: 1;
   padding: 5px 8px;
-}
-.entries p {
-  font-size: 13px;
-  padding: 0 6px;
-  max-width: 180px;
-  color: var(--muted);
-  line-height: 1.8;
 }
 .saved {
   border-radius: 5px;
@@ -234,10 +245,36 @@ main,
   position: relative;
   isolation: isolate;
 }
+
 main {
-  display: grid;
-  align-items: center;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+}
+.landscape {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  background: #172445;
+}
+.landscape canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 56% 50%;
+  image-rendering: pixelated;
+}
+.login-pane {
+  display: flex;
+  flex: none;
+  width: clamp(440px, 49%, 640px);
   overflow: auto;
+}
+.login-pane:only-child {
+  width: 100%;
 }
 .scene {
   position: absolute;
@@ -250,61 +287,205 @@ main {
   image-rendering: pixelated;
   mask-image: linear-gradient(90deg, transparent, #0003 27%, #000 82%);
 }
-main .scene {
-  width: 100%;
-  max-width: 1500px;
-  mask-image: linear-gradient(90deg, transparent 5%, #0002 56%, black 83%);
-}
+
 .login {
-  margin: 38px 0 68px 11%;
-  width: min(427px, 75%);
+  width: min(400px, calc(100% - 84px));
+  margin: auto;
+  padding: 32px 0 42px;
 }
-h1 {
-  font-size: 24px;
-  font-weight: 550;
-  line-height: 1.3;
-  margin: 0 0 27px;
+.login h1 {
+  font-size: 23px;
+  font-weight: 600;
+  color: #f0f2f9;
+  line-height: 1.35;
+  margin: 0 0 28px;
   letter-spacing: -0.45px;
 }
-fieldset {
+.login fieldset {
   display: grid;
-  gap: 14px;
+  gap: 17px;
   border: 0;
   padding: 0;
   margin: 0;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
 .cols {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px;
-  gap: 15px;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 14px;
 }
 .equal {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.login .fui-Input {
-  background: #242733;
-  min-height: 36px;
+.login .fui-Field {
+  min-width: 0;
+  gap: 4px;
+}
+.login .fui-Label {
+  font-size: 13px;
+  color: #c7cbd9;
+  font-weight: 400;
+}
+.login .fui-Input,
+.login .key-picker {
+  background: #21242f;
+  min-height: 39px;
+  min-width: 0;
+  border: 1px solid #373b49;
+  border-radius: 7px;
+  padding: 0 11px;
+  width: 100%;
+  gap: 9px;
+  color: #eceef6;
+}
+.login .fui-Input:hover,
+.login .key-picker:hover {
+  border-color: #515768;
+}
+.login .fui-Input:focus-within {
+  border-color: #91aff0;
+  box-shadow: 0 0 0 2px #98b8ff1a;
+}
+.login .fui-Input::after,
+.login .fui-Tab::after,
+.login .fui-Tab::before {
+  display: none;
 }
 .login .fui-Input input {
   min-width: 0;
+  outline: none;
+  font-size: 14px;
 }
-.login .fui-Field {
-  min-width: 0;
+.login .fui-Input input[type='number'] {
+  padding-inline: 0;
+  font-variant-numeric: tabular-nums;
+}
+.login input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+.login .fui-Input input::placeholder {
+  color: #9399ac;
+  font-size: 13px;
+}
+.login .fui-Input svg {
+  color: #9da4ba;
+  width: 17px;
+  height: 17px;
+}
+.login .fui-Input .ico {
+  margin-right: -6px;
 }
 .login .fui-TabList {
-  margin: 4px 0 -6px -6px;
+  margin: 6px 0 -4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-radius: 8px;
+  background: #10121a;
+  box-shadow: inset 0 0 0 1px #292d38;
+  padding: 4px;
+}
+.login .fui-Tab {
+  height: 32px;
+  color: #a0a7ba;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 5px;
+}
+.login .fui-Tab[aria-selected='true'] {
+  background: #303544;
+  color: #edf1fb;
+  box-shadow: 0 1px 3px #0003;
+}
+.login .fui-Tab[aria-selected='true'] svg {
+  color: #a9c4fa;
+}
+.login .fui-Tab__content,
+.login .fui-Tab__icon {
+  font-size: 13px;
+  color: inherit;
+}
+.login .fui-Tab__content {
+  padding: 0;
+}
+.login .fui-Tab:hover {
+  color: white;
 }
 .login .fui-Checkbox {
-  margin: -5px 0 0 -5px;
+  margin: -10px 0 0 -5px;
+  align-items: center;
+}
+.login .fui-Checkbox .fui-Label {
+  color: #b7bccc;
+}
+.login .fui-Checkbox__indicator {
+  border-radius: 4px;
+  border-color: #697187;
+}
+.key-picker span:last-child {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
 }
 .actions {
-  margin-top: 20px;
-  justify-content: flex-end;
+  margin-top: 22px;
 }
-.actions button {
-  min-width: 94px;
-  height: 35px;
+.actions .fui-Button {
+  height: 40px;
+  border-radius: 7px;
+}
+.actions button[type='submit'] {
+  flex: 1;
+  font-size: 14px;
+  background: #a9c4fb;
+  color: #121c31;
+  border: none;
+  gap: 8px;
+}
+.actions button[type='submit']:hover {
+  background: #bdd2ff;
+}
+.actions button[type='submit']:active {
+  background: #89afea;
+}
+.login .error {
+  margin-top: 10px;
+  border-radius: 6px;
+}
+@container (max-width:760px) {
+  .login-pane {
+    width: 407px;
+  }
+  .login {
+    width: calc(100% - 56px);
+  }
+  .login-pane:only-child .login {
+    max-width: 380px;
+  }
+  .landscape canvas {
+    object-position: 68% center;
+  }
+}
+@media (max-height: 680px) {
+  .login {
+    padding: 18px 0 22px;
+  }
+  .login h1 {
+    font-size: 21px;
+    margin-bottom: 18px;
+  }
+  .login fieldset {
+    gap: 13px;
+  }
+  .login .fui-Input {
+    min-height: 36px;
+  }
+  .actions {
+    margin-top: 13px;
+  }
 }
 .error {
   background: #3e2b31;
@@ -349,10 +530,6 @@ fieldset {
 }
 .term .xterm .xterm-viewport {
   background-color: transparent !important;
-}
-.login .fui-Input {
-  min-width: 0;
-  width: 100%;
 }
 .console .scene {
   opacity: 0.66;
