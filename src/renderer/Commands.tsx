@@ -7,6 +7,7 @@ import {
   Box16Regular,
 } from '@fluentui/react-icons'
 import type { Terminal } from '@xterm/xterm'
+import { options } from './options'
 import { catalog, type Hint } from './catalog'
 import type { Listing } from '../shared'
 
@@ -17,7 +18,9 @@ function prompt(t: Terminal) {
   if (b.type !== 'normal' || b.baseY !== b.viewportY || t.hasSelection()) return
   const index = b.baseY + b.cursorY
   let line = b.getLine(index)
-  if (!line || line.translateToString(true, b.cursorX).length || b.getLine(index + 1)?.isWrapped) return
+  // Readline may erase a character with a literal space and move the cursor back.
+  if (!line || line.translateToString(true, b.cursorX).trimEnd() || b.getLine(index + 1)?.isWrapped)
+    return
   let text = line.translateToString(false, 0, b.cursorX)
   for (let i = 1; line.isWrapped && i <= 3; i++) {
     line = b.getLine(index - i)
@@ -40,6 +43,7 @@ type View = {
   top: number
   above: boolean
   max: number
+  line: number
 }
 const shell = window.shell
 function quote(name: string) {
@@ -76,20 +80,37 @@ export function Commands({
     // echo must not offer a completion for an earlier prefix.
     let expected: number | undefined
     const history: string[] = []
+    let expiry: number | undefined
+    let lastQuery = ''
     const cache = new Map<string, { time: number; items: string[] }>()
+    const pending = new Map<string, Promise<string[]>>()
+    const directories = new Map<string, { time: number; data: Listing }>()
     function show(v?: View) {
       if (!v && !menu) return
       menu = v
       render(v)
     }
+    function invalidate() {
+      version++
+      window.clearTimeout(timer)
+      window.clearTimeout(expiry)
+      lastQuery = ''
+    }
     function dismiss() {
       armed = false
       expected = undefined
-      version++
-      window.clearTimeout(timer)
+      invalidate()
       show()
     }
-    async function dynamic(input: string, cwd: string): Promise<Hint[]> {
+    function expire(ms: number) {
+      window.clearTimeout(expiry)
+      if (menu) expiry = window.setTimeout(() => show(), ms)
+    }
+    function dynamic(
+      input: string,
+      cwd: string,
+      context: ReturnType<typeof options>,
+    ): { rows: Hint[] } | { load: () => Promise<Hint[]> } {
       const sudo = input.startsWith('sudo ') ? 'sudo ' : ''
       const cmd = input.slice(sudo.length)
       const file =
@@ -98,7 +119,7 @@ export function Commands({
         const typed = file[2],
           base = typed.slice(0, typed.lastIndexOf('/') + 1)
         const { folder, home } = dir.current
-        if (!home && (cwd.startsWith('~') || base.startsWith('~/'))) return []
+        if (!home && (cwd.startsWith('~') || base.startsWith('~/'))) return { rows: [] }
         const current = cwd.startsWith('/')
           ? cwd
           : cwd === '~' || cwd.startsWith('~/')
@@ -109,73 +130,112 @@ export function Commands({
           : base.startsWith('~/')
             ? home + base.slice(1)
             : current + '/' + base
-        if (!path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path)) return []
-        const data =
-          path.replace(/\/+$/, '') === folder.path ? folder : await shell.call('list', id, path)
+        if (!path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path)) return { rows: [] }
+        const key = path.replace(/\/+$/, '') || '/'
         const prefix = typed.slice(base.length)
-        return data.entries
-          .filter(
-            (e) =>
-              e.name.startsWith(prefix) &&
-              (!cmd.startsWith('cd ') || e.dir) &&
-              !e.link &&
-              !/[\x00-\x1f\x7f]/.test(e.name) &&
-              (!e.name.startsWith('.') || prefix.startsWith('.')),
-          )
-          .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
-          .slice(0, 12)
-          .map((e) => [
-            input + quote(e.name.slice(prefix.length) + (e.dir ? '/' : '')),
-            e.dir ? '远程目录' : '远程文件',
-          ])
+        const matches = (data: Listing): Hint[] =>
+          data.entries
+            .filter(
+              (e) =>
+                e.name.startsWith(prefix) &&
+                (!cmd.startsWith('cd ') || e.dir) &&
+                !e.link &&
+                !/[\x00-\x1f\x7f]/.test(e.name) &&
+                (!e.name.startsWith('.') || prefix.startsWith('.')),
+            )
+            .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
+            .slice(0, 12)
+            .map((e) => [
+              input + quote(e.name.slice(prefix.length) + (e.dir ? '/' : '')),
+              e.dir ? '远程目录' : '远程文件',
+            ])
+        if (key === folder.path) return { rows: matches(folder) }
+        const cached = directories.get(key)
+        if (cached && Date.now() - cached.time < 3000) return { rows: matches(cached.data) }
+        return {
+          load: async () => {
+            const data = await shell.call('list', id, key)
+            if (directories.size >= 8) directories.clear()
+            directories.set(key, { time: Date.now(), data })
+            return matches(data)
+          },
+        }
       }
       const dyn =
-        /^(docker (?:logs (?:-f |--tail \d+ )?|exec -it |inspect |restart )|systemctl (?:status|restart|reload) |journalctl -u )([\w@.-]*)$/.exec(
-          cmd,
-        )
-      if (!dyn) return []
-      const kind = cmd.startsWith('docker') ? 'containers' : 'services'
-      let entry = cache.get(kind)
-      if (!entry || Date.now() - entry.time > 15000) {
-        entry = { time: Date.now(), items: await shell.call('names', id, kind) }
-        cache.set(kind, entry)
+        /^(docker (?:exec -it |inspect |restart )|systemctl (?:restart|reload) )([\w@.-]*)$/.exec(cmd)
+      const prefix = dyn?.[2] ?? context.prefix
+      const kind = dyn ? (cmd.startsWith('docker') ? 'containers' : 'services') : context.target
+      if (!kind || prefix === undefined || !/^[\w@.-]*$/.test(prefix)) return { rows: [] }
+      const start = input.slice(0, input.length - prefix.length)
+      const matches = (items: string[]): Hint[] =>
+        items
+          .filter((n) => n.startsWith(prefix))
+          .slice(0, 10)
+          .map((n) => [
+            start + n + (cmd.startsWith('docker exec') ? ' sh' : ''),
+            kind === 'containers' ? '运行中容器' : '系统服务',
+          ])
+      const entry = cache.get(kind)
+      if (entry && Date.now() - entry.time < 15000) return { rows: matches(entry.items) }
+      return {
+        load: async () => {
+          let request = pending.get(kind)
+          if (!request) {
+            request = shell
+              .call('names', id, kind)
+              .then((items) => {
+                cache.set(kind, { time: Date.now(), items })
+                return items
+              })
+              .finally(() => pending.delete(kind))
+            pending.set(kind, request)
+          }
+          return matches(await request)
+        },
       }
-      return entry.items
-        .filter((n) => n.startsWith(dyn[2]))
-        .map((n) => [
-          sudo + dyn[1] + n + (cmd.startsWith('docker exec') ? ' sh' : ''),
-          kind === 'containers' ? '运行中容器' : '系统服务',
-        ])
     }
     function update(manual = false) {
       if (!armed) return
       const state = prompt(term)
-      const stamp = ++version
-      window.clearTimeout(timer)
-      if (!state || (!state.value && !manual) || document.activeElement !== term.textarea) {
-        show()
+      if (!state || document.activeElement !== term.textarea) {
+        dismiss()
         return
       }
       const { value, cwd } = state
-      if (!manual && expected !== undefined && expected !== value.length) {
-        show()
+      // Keep the last frame during a partial echo, but never accept a stale result.
+      if (!manual && expected !== undefined && expected !== value.length) return
+      if (!manual && !value) {
+        dismiss()
         return
       }
       expected = undefined
+      const line = term.buffer.active.cursorY
+      const query = JSON.stringify([line, cwd, value])
+      if (!manual && query === lastQuery) return
+      invalidate()
+      lastQuery = query
+      const stamp = version
+      const context = options(value)
       const sudo = value.startsWith('sudo ') ? 'sudo ' : ''
       const prefix = value.slice(sudo.length)
       const local: Hint[] = [
         ...history.filter((c) => c.startsWith(value)).map((c) => [c, '本次会话'] as Hint),
+        ...context.rows,
         ...catalog.filter(([c]) => c.startsWith(prefix)).map(([c, h]) => [sudo + c, h] as Hint),
       ]
-      function display(extra: Hint[]) {
+      function display(extra: Hint[], loading = false) {
         if (stamp !== version || prompt(term)?.value !== value) return
         const seen = new Set<string>()
-        const rows = [...extra, ...local]
+        const rows = [...local, ...extra]
           .filter(([cmd]) => cmd.startsWith(value) && cmd !== value && !seen.has(cmd) && seen.add(cmd))
           .slice(0, 7)
         if (!rows.length) {
-          show()
+          expire(loading ? 420 : 85)
+          return
+        }
+        window.clearTimeout(expiry)
+        if (menu && menu.line === line) {
+          show({ ...menu, value, rows, pos: 0 })
           return
         }
         const r = screen.getBoundingClientRect(),
@@ -183,36 +243,52 @@ export function Commands({
         const rowH = r.height / term.rows
         const y = r.top - bounds.top + term.buffer.active.cursorY * rowH
         const below = bounds.height - y - rowH - 11
-        const above = below < Math.min(rows.length * 32 + 10, 195) && y - 9 > below
+        // Keep the opening edge fixed for this row, even if the number of matches changes.
+        const above = below < 232 && y - 9 > below
         const left = Math.max(
           6,
           Math.min(
             bounds.width - 466,
-            r.left - bounds.left + (term.buffer.active.cursorX * r.width) / term.cols - 16,
+            r.left -
+              bounds.left +
+              (Math.max(0, term.buffer.active.cursorX - value.length) * r.width) / term.cols -
+              32,
           ),
         )
         show({
           value,
           rows,
           pos: 0,
-          left,
+          left: Math.round(left),
+          line,
           top: above ? y - 4 : y + rowH + 4,
           above,
           max: Math.max(35, Math.floor(above ? y - 9 : below)),
         })
       }
-      display([])
+      const source = dynamic(value, cwd, context)
+      if ('rows' in source) {
+        display(source.rows)
+        return
+      }
+      display([], true)
       timer = window.setTimeout(() => {
-        void dynamic(value, cwd)
-          .then((extra) => {
-            if (extra.length) display(extra)
-          })
-          .catch(() => {})
-      }, 160)
+        if (stamp !== version) return
+        void source
+          .load()
+          .then((rows) => display(rows))
+          .catch(() => display([]))
+      }, 125)
     }
     function accept(i: number) {
       const cmd = menu?.rows[i]?.[0]
-      if (!menu || !cmd || prompt(term)?.value !== menu.value || !cmd.startsWith(menu.value)) {
+      if (
+        expected !== undefined ||
+        !menu ||
+        !cmd ||
+        prompt(term)?.value !== menu.value ||
+        !cmd.startsWith(menu.value)
+      ) {
         dismiss()
         return
       }
@@ -234,9 +310,15 @@ export function Commands({
         }
       }
       const length = expected ?? prompt(term)?.value.length
-      dismiss()
-      armed = d === '\x7f' || /^[^\x00-\x1f\x7f]+$/.test(d)
-      if (armed && length !== undefined) expected = Math.max(0, length + (d === '\x7f' ? -1 : d.length))
+      const erase = d === '\x7f' || d === '\b'
+      if (!erase && !/^[^\x00-\x1f\x7f]+$/.test(d)) {
+        dismiss()
+        return
+      }
+      invalidate()
+      armed = true
+      expire(800)
+      if (length !== undefined) expected = Math.max(0, length + (erase ? -1 : d.length))
     })
     const parsed = term.onWriteParsed(() => update())
     const resized = term.onResize(dismiss)
@@ -248,12 +330,18 @@ export function Commands({
         update(true)
       } else if (e.ctrlKey || !menu) return
       else if (e.key === 'Escape') dismiss()
-      else if (e.key === 'Tab') accept(menu.pos)
+      else if (!['Tab', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+      else if (expected !== undefined || prompt(term)?.value !== menu.value) {
+        dismiss()
+        return
+      } else if (e.key === 'Tab') accept(menu.pos)
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         version++
         show({
           ...menu,
-          pos: (menu.pos + (e.key === 'ArrowDown' ? 1 : -1) + menu.rows.length) % menu.rows.length,
+          pos:
+            (menu.pos + ((e.key === 'ArrowDown') !== menu.above ? 1 : -1) + menu.rows.length) %
+            menu.rows.length,
         })
       } else return
       e.preventDefault()
@@ -264,8 +352,7 @@ export function Commands({
     el.addEventListener('pointerdown', dismiss)
     pick.current = accept
     return () => {
-      version++
-      window.clearTimeout(timer)
+      invalidate()
       typed.dispose()
       parsed.dispose()
       resized.dispose()
@@ -279,7 +366,7 @@ export function Commands({
   if (!view) return null
   return (
     <div
-      className="hints"
+      className={view.above ? 'hints above' : 'hints'}
       role="listbox"
       aria-label="命令提示"
       style={{

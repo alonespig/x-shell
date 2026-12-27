@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  screen,
   ipcMain,
   dialog,
   utilityProcess,
@@ -179,11 +180,14 @@ app.whenReady().then(() => {
   db.exec(
     'CREATE TABLE IF NOT EXISTS hosts(id TEXT PRIMARY KEY,profile TEXT,secret BLOB); CREATE TABLE IF NOT EXISTS fingerprints(address TEXT PRIMARY KEY,fp TEXT)',
   )
+  const { width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize
+  const minWidth = Math.min(810, width),
+    minHeight = Math.min(540, height)
   win = new BrowserWindow({
-    width: 1270,
-    height: 815,
-    minWidth: 850,
-    minHeight: 565,
+    width: Math.max(minWidth, Math.min(960, Math.floor(width * 0.88))),
+    height: Math.max(minHeight, Math.min(620, Math.floor(height * 0.9))),
+    minWidth,
+    minHeight,
     title: 'X-Shell',
     backgroundColor: '#10151e',
     autoHideMenuBar: true,

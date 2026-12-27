@@ -130,6 +130,9 @@ function App() {
     <FluentProvider
       theme={{
         ...(light ? webLightTheme : webDarkTheme),
+        borderRadiusSmall: '2px',
+        borderRadiusMedium: '2px',
+        borderRadiusLarge: '3px',
         colorBrandBackground: light ? '#006e60' : '#116959',
         colorBrandBackgroundHover: '#0b7966',
         colorBrandBackgroundPressed: '#075447',

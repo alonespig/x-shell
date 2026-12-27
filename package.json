@@ -1,7 +1,7 @@
 {
   "name": "x-shell-desktop",
   "productName": "X-Shell",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "SSH terminal and remote configuration editor",
   "author": "X-Shell",
