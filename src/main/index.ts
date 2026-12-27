@@ -10,7 +10,7 @@ import {
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Profile, Login } from '../shared'
+import type { Profile, Login, Connected } from '../shared'
 
 let db: DatabaseSync,
   win: BrowserWindow,
@@ -54,17 +54,17 @@ function connect(id: string, arg: Login) {
   }
   const same =
     prior && (['host', 'port', 'user', 'keyPath', 'key'] as const).every((k) => p[k] === prior.p[k])
-  const password =
-    arg.password || (same && prior.secret ? safeStorage.decryptString(Buffer.from(prior.secret)) : '')
-  const encrypted = p.remember && password ? safeStorage.encryptString(password) : null
-  if (!password && !p.key) throw Error('请输入密码')
-  return new Promise<Profile>((resolve, reject) => {
+  let password = arg.password ?? ''
+  const reuse = !password && same && prior.secret
+  if (!password && !reuse && !p.key) throw Error('请输入密码')
+  return new Promise<Connected>((resolve, reject) => {
     const worker = utilityProcess.fork(join(__dirname, 'session.js'), [], { serviceName: 'X-Shell SSH' })
     const calls = new Map<number, Job>()
     let ready = false,
       done = false
     function finish(reason: string) {
       if (done) return
+      password = ''
       done = true
       live.delete(id)
       worker.kill()
@@ -106,17 +106,41 @@ function connect(id: string, arg: Login) {
             worker.postMessage({ type: 'verify', ok: known?.fp === data })
             break
           }
-          case 'ready':
-            db.prepare('INSERT OR REPLACE INTO hosts VALUES(?,?,?)').run(
-              p.id,
-              JSON.stringify(p),
-              encrypted,
-            )
+          case 'ready': {
+            // A local storage failure must not tear down an authenticated shell.
+            let warning: string | undefined
+            let secret: Buffer | null = null
+            if (p.remember && password) {
+              try {
+                if (!(await safeStorage.isAsyncEncryptionAvailable())) throw Error()
+                if (done) return
+                secret = await safeStorage.encryptStringAsync(password)
+              } catch {
+                warning = 'SSH 已连接。本机加密不可用，口令未保存。'
+              }
+              if (done) return
+            }
+            password = ''
+            p.remember = secret !== null
+            try {
+              db.prepare('INSERT OR REPLACE INTO hosts VALUES(?,?,?)').run(
+                p.id,
+                JSON.stringify(p),
+                secret,
+              )
+            } catch {
+              warning = 'SSH 已连接。写入本地连接记录失败，原记录未更新。'
+            }
             ready = true
-            resolve(p)
+            resolve({ profile: p, warning })
             break
+          }
           case 'closed':
-            finish(data)
+            finish(
+              !ready && reuse && String(data).startsWith('认证失败')
+                ? '已保存的口令未通过认证。请重新输入口令。'
+                : data,
+            )
             break
           case 'data':
             win.webContents.send('session', { id, type, data })
@@ -132,7 +156,21 @@ function connect(id: string, arg: Login) {
         finish(String(e))
       }
     })
-    worker.postMessage({ type: 'start', login: { ...p, password } })
+    async function start() {
+      if (reuse) {
+        try {
+          const decoded = await safeStorage.decryptStringAsync(Buffer.from(reuse))
+          if (done) return
+          password = decoded.result
+        } catch {
+          finish('无法解密原口令。请重新输入，连接成功后可更新保存的口令。')
+          return
+        }
+      }
+      worker.postMessage({ type: 'start', login: { ...p, password } })
+      if (!p.remember) password = ''
+    }
+    void start().catch((e) => finish(String(e)))
   })
 }
 

@@ -15,14 +15,40 @@ const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('base6
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const limit = 2 * 1024 * 1024
 function connect(p: Login) {
+  let attempted = false
+  let reason = ''
+  let answered = false
+  ssh.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
+    if (!prompts.length) return finish([])
+    if (
+      !answered &&
+      !p.key &&
+      prompts.length === 1 &&
+      !prompts[0].echo &&
+      /(?:^|\s)(?:password|密码|口令)\s*[:：]?\s*$/i.test(prompts[0].prompt) &&
+      !/otp|verification|one.time|new password|验证码/i.test(prompts[0].prompt)
+    ) {
+      answered = true
+      return finish([p.password!])
+    }
+    reason = '服务器需要额外的交互验证，当前客户端不支持该验证方式。'
+    finish([])
+  })
   ssh.on('error', (e) => {
-    error = e.message
+    error =
+      e.message === 'All configured authentication methods failed'
+        ? reason ||
+          (p.key
+            ? '认证失败。请核对用户名、私钥及服务器授权。'
+            : '认证失败。请核对用户名和密码，或改用 SSH 私钥。')
+        : e.message
   })
   ssh.once('close', () => {
     send('closed', error)
     setTimeout(() => process.exit(), 40)
   })
   ssh.once('ready', () => {
+    p.password = undefined
     ssh.shell({ term: 'xterm-256color', rows: 30, cols: 100 }, (err, ch) => {
       if (err) {
         error = err.message
@@ -44,6 +70,22 @@ function connect(p: Login) {
     username: p.user,
     readyTimeout: 60000,
     keepaliveInterval: 15000,
+    tryKeyboard: !p.key,
+    authHandler(methods, partial) {
+      if (!methods) return 'none'
+      if (partial) reason = '服务器还需要第二种认证方式，当前客户端不支持多因素登录。'
+      if (partial || attempted) return false
+      attempted = true
+      if (p.key && methods.includes('publickey')) return 'publickey'
+      if (!p.key && methods.includes('password')) return 'password'
+      if (!p.key && methods.includes('keyboard-interactive')) return 'keyboard-interactive'
+      reason = p.key
+        ? '服务器未提供私钥认证，请检查服务器设置。'
+        : methods.includes('publickey')
+          ? '服务器未提供密码认证，请选择 SSH 私钥。'
+          : '服务器未提供可用的密码认证方式。'
+      return false
+    },
     ...(p.key
       ? { privateKey: readFileSync(p.keyPath!), passphrase: p.password || undefined }
       : { password: p.password }),

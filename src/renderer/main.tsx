@@ -37,7 +37,7 @@ import './style.css'
 
 const empty: Login = { id: '', label: '', host: '', port: 22, user: '', remember: false, key: false }
 const api = window.shell
-type TabInfo = { id: string; profile: Profile; pending: boolean }
+type TabInfo = { id: string; profile: Profile; pending: boolean; warning?: string }
 function App() {
   const [hosts, update] = useState<Profile[]>([]),
     [login, set] = useState<Login>(empty),
@@ -49,6 +49,16 @@ function App() {
   const [reveal, showPassword] = useState(false)
   const hostInput = useRef<HTMLInputElement>(null)
   const secretInput = useRef<HTMLInputElement>(null)
+  const hasSaved = hosts.some(
+    (p) =>
+      p.remember &&
+      login.id === p.id &&
+      login.host.trim() === p.host &&
+      login.user.trim() === p.user &&
+      login.port === p.port &&
+      login.key === p.key &&
+      (!login.key || login.keyPath === p.keyPath),
+  )
   const refresh = () =>
     api
       .call('profiles')
@@ -58,6 +68,7 @@ function App() {
     void refresh()
   }, [])
   function patch(part: Partial<Login>) {
+    warn('')
     set({ ...login, ...part })
   }
   function edit(p: Login = empty) {
@@ -78,13 +89,14 @@ function App() {
     warn('')
     try {
       const saved = await api.call('connect', id, login)
-      tabs((old) => old.map((t) => (t.id === id ? { id, profile: saved, pending: false } : t)))
+      tabs((old) => old.map((t) => (t.id === id ? { id, ...saved, pending: false } : t)))
       set(empty)
       activate(id)
       void refresh()
     } catch (e) {
       tabs((old) => old.filter((t) => t.id !== id))
       warn(failed(e))
+      requestAnimationFrame(() => secretInput.current?.select())
     } finally {
       busyId('')
     }
@@ -157,6 +169,7 @@ function App() {
             <Add20Regular />
           </button>
         )}
+        <div id="session-tools" hidden={!active} />
         {!active && (
           <button
             className="ico art-toggle"
@@ -306,8 +319,10 @@ function App() {
                   aria-label="认证口令"
                   autoComplete="off"
                   placeholder={
-                    login.remember && hosts.some((p) => p.id === login.id && p.remember)
-                      ? '留空使用已保存的凭据'
+                    hasSaved
+                      ? login.remember
+                        ? '已保存，留空可直接连接'
+                        : '留空使用原口令，连接成功后移除'
                       : login.key
                         ? '私钥口令（可选）'
                         : '服务器密码'

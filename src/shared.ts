@@ -9,6 +9,7 @@ export type Profile = {
   keyPath?: string
 }
 export type Login = Profile & { password?: string; keyToken?: string }
+export type Connected = { profile: Profile; warning?: string }
 export type Entry = { name: string; dir: boolean; link: boolean; size: number }
 export type Listing = { path: string; entries: Entry[] }
 export type Doc = { path: string; content: string; hash: string }
@@ -16,7 +17,7 @@ export type RequestMap = {
   profiles: [[], Profile[]]
   remove: [[string], void]
   selectKey: [[], { path: string; token: string } | null]
-  connect: [[string, Login], Profile]
+  connect: [[string, Login], Connected]
   close: [[string], void]
   list: [[string, string], Listing]
   read: [[string, string], Doc]

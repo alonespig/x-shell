@@ -1,266 +1,323 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowEnterLeft20Regular, ChevronRight16Regular, History16Regular } from '@fluentui/react-icons'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  ChevronRight16Regular,
+  History16Regular,
+  Folder16Regular,
+  Document16Regular,
+  Box16Regular,
+} from '@fluentui/react-icons'
+import type { Terminal } from '@xterm/xterm'
+import { catalog, type Hint } from './catalog'
 import type { Listing } from '../shared'
 
-type Hint = [string, string]
-const catalog: Hint[] = [
-  ['docker ps', '运行中的容器'],
-  ['docker logs ', '查看容器日志'],
-  ['docker compose ', '项目服务管理'],
-  ['docker exec -it ', '进入容器'],
-  ['docker images', '列出本地镜像'],
-  ['docker stats', '实时资源占用'],
-  ['docker inspect ', '查看容器详情'],
-  ['docker compose ps', '查看项目容器状态'],
-  ['docker compose logs -f', '持续跟踪服务日志'],
-  ['docker compose logs --tail 80', '最近 80 行日志'],
-  ['docker compose logs --since 10m', '最近 10 分钟的日志'],
-  ['docker compose logs -t', '显示时间戳'],
-  ['docker compose up -d', '后台部署服务'],
-  ['docker compose up -d --build', '重新构建并启动'],
-  ['docker compose config', '检查合并后的配置'],
-  ['docker compose pull', '拉取镜像'],
-  ['docker compose restart', '重启项目服务'],
-  ['docker ps -a', '包含已停止的容器'],
-  ['docker ps -q', '只显示 ID'],
-  ['docker ps --no-trunc', '显示完整信息'],
-  ['docker logs -f ', '实时跟踪容器日志'],
-  ['docker logs --tail 100 ', '最近 100 行日志'],
-  ['docker restart ', '重启容器'],
-  ['git status -sb', '当前分支与变更'],
-  ['git pull --ff-only', '仅允许快进更新'],
-  ['git log --oneline -10', '最近 10 次提交'],
-  ['git diff', '查看改动'],
-  ['git branch -a', '列出分支'],
-  ['systemctl status ', '服务状态'],
-  ['systemctl restart ', '重启服务'],
-  ['systemctl reload ', '重载服务配置'],
-  ['systemctl list-units --type=service', '列出服务'],
-  ['journalctl -u ', '按服务查看日志'],
-  ['journalctl -f', '跟踪系统日志'],
-  ['nginx -t', '检查 Nginx 配置'],
-  ['nginx -s reload', '重新加载配置'],
-  ['ls -lah', '详细列表及隐藏文件'],
-  ['ls -lt', '按修改时间排列'],
-  ['cd ', '切换目录'],
-  ['cat ', '查看文件'],
-  ['tail -f ', '实时跟踪日志'],
-  ['tail -n 100 ', '最后 100 行'],
-  ['less ', '分页查看文件'],
-  ['vim ', '编辑文件'],
-  ['pwd', '当前目录'],
-  ['df -h', '查看磁盘用量'],
-  ['du -sh *', '各项目大小'],
-  ['free -h', '内存用量'],
-  ['ss -lntp', '监听端口'],
-  ['ps aux', '进程列表'],
-  ['top', '实时进程'],
-  ['uname -a', '内核信息'],
-  ['uptime', '运行时间'],
-  ['whoami', '当前用户'],
-  ['clear', '清空终端'],
-  ['npm ci', '按锁文件安装'],
-  ['npm run build', '构建项目'],
-  ['pm2 list', '查看进程'],
-  ['pm2 logs', '查看应用日志'],
-]
-export function quote(path: string) {
-  return /^[a-zA-Z0-9_@+./:-]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'"
+// Read only the remote echo. Never assemble a command from raw keystrokes:
+// sudo, ssh and other programs may switch echo off for secret input.
+function prompt(t: Terminal) {
+  const b = t.buffer.active
+  if (b.type !== 'normal' || b.baseY !== b.viewportY || t.hasSelection()) return
+  const index = b.baseY + b.cursorY
+  let line = b.getLine(index)
+  if (!line || line.translateToString(true, b.cursorX).length || b.getLine(index + 1)?.isWrapped) return
+  let text = line.translateToString(false, 0, b.cursorX)
+  for (let i = 1; line.isWrapped && i <= 3; i++) {
+    line = b.getLine(index - i)
+    if (!line) return
+    text = line.translateToString(false) + text
+  }
+  const match =
+    /^(?:\([^\r\n)]{1,48}\) )?(?:([\w.-]+@[\w.-]+):([^$#\r\n]*)|(?:\[[^\r\n\]]+\]|[\w.-]+@[\w.-]+(?: [^%$#]*)?|(?:bash|sh)-[\d.]+|[~\/][^$#]*)?)[$#%❯➜] ([^\r\n]*)$/u.exec(
+      text,
+    )
+  if (!match || match[3].length > 320) return
+  return { value: match[3], cwd: match[2] || '' }
 }
-const call = window.shell.call
+
+type View = {
+  value: string
+  rows: Hint[]
+  pos: number
+  left: number
+  top: number
+  above: boolean
+  max: number
+}
+const shell = window.shell
+function quote(name: string) {
+  return /^[a-zA-Z0-9_@+./:-]+$/.test(name) ? name : "'" + name.replaceAll("'", "'\\''") + "'"
+}
 export function Commands({
+  term,
   id,
+  home,
   folder,
-  send,
-  focus,
-  online,
 }: {
+  term: Terminal
   id: string
+  home: string
   folder: Listing
-  send: (s: string) => void
-  focus: () => void
-  online: boolean
 }) {
-  const [value, set] = useState(''),
-    [pos, select] = useState(0),
-    [hide, close] = useState(false),
-    [extra, more] = useState<Hint[]>([]),
-    [history, push] = useState<string[]>([])
-  const input = useRef<HTMLInputElement>(null),
-    cache = useRef(new Map<string, { time: number; items: string[] }>())
-  const [focused, active] = useState(false)
-  const sudo = value.startsWith('sudo ') ? 'sudo ' : ''
-  const prefix = value.slice(sudo.length)
+  const [view, render] = useState<View>()
+  const selected = useRef<HTMLButtonElement>(null)
+  const pick = useRef<(index: number) => void>(undefined)
+  const dir = useRef({ folder, home })
+  dir.current = { folder, home }
+  useLayoutEffect(() => {
+    selected.current?.scrollIntoView({ block: 'nearest' })
+  }, [view?.pos, view?.value])
   useEffect(() => {
-    let alive = true
-    more([])
-    const timer = setTimeout(async () => {
-      try {
-        const file =
-          /^((?:cd|cat|ls|less|tail|vim|nano|head|stat|du|mkdir) (?:-[\w]+ (?:\d+ )?)?)([^ ]*)$/.exec(
-            prefix,
+    const el = term.element!,
+      screen = el.querySelector<HTMLElement>('.xterm-screen')!,
+      box = el.closest<HTMLElement>('.console')!
+    let menu: View | undefined,
+      version = 0,
+      timer: number | undefined,
+      armed = false
+    // Only a length, never the text of pending keystrokes. A delayed partial
+    // echo must not offer a completion for an earlier prefix.
+    let expected: number | undefined
+    const history: string[] = []
+    const cache = new Map<string, { time: number; items: string[] }>()
+    function show(v?: View) {
+      if (!v && !menu) return
+      menu = v
+      render(v)
+    }
+    function dismiss() {
+      armed = false
+      expected = undefined
+      version++
+      window.clearTimeout(timer)
+      show()
+    }
+    async function dynamic(input: string, cwd: string): Promise<Hint[]> {
+      const sudo = input.startsWith('sudo ') ? 'sudo ' : ''
+      const cmd = input.slice(sudo.length)
+      const file =
+        /^((?:cd|cat|ls|less|tail|vim|nano|head|stat|du) (?:-[\w]+ (?:\d+ )?)?)([\w@+./:~-]*)$/.exec(cmd)
+      if (file) {
+        const typed = file[2],
+          base = typed.slice(0, typed.lastIndexOf('/') + 1)
+        const { folder, home } = dir.current
+        if (!home && (cwd.startsWith('~') || base.startsWith('~/'))) return []
+        const current = cwd.startsWith('/')
+          ? cwd
+          : cwd === '~' || cwd.startsWith('~/')
+            ? home + cwd.slice(1)
+            : folder.path
+        const path = base.startsWith('/')
+          ? base
+          : base.startsWith('~/')
+            ? home + base.slice(1)
+            : current + '/' + base
+        if (!path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path)) return []
+        const data =
+          path.replace(/\/+$/, '') === folder.path ? folder : await shell.call('list', id, path)
+        const prefix = typed.slice(base.length)
+        return data.entries
+          .filter(
+            (e) =>
+              e.name.startsWith(prefix) &&
+              (!cmd.startsWith('cd ') || e.dir) &&
+              !e.link &&
+              !/[\x00-\x1f\x7f]/.test(e.name) &&
+              (!e.name.startsWith('.') || prefix.startsWith('.')),
           )
-        if (file) {
-          const typedDir = file[2].slice(0, file[2].lastIndexOf('/') + 1)
-          const dir = typedDir.startsWith('/')
-            ? typedDir
-            : typedDir
-              ? folder.path + '/' + typedDir
-              : folder.path
-          if (!dir) return
-          const data = dir === folder.path ? folder : await call('list', id, dir)
-          const start = file[2].split('/').pop()!
-          if (/[\x00-\x1f\x7f]/.test(data.path)) return
-          const rows: Hint[] = data.entries
-            .filter(
-              (e) =>
-                e.name.startsWith(start) &&
-                (!prefix.startsWith('cd ') || e.dir) &&
-                !/[\x00-\x1f\x7f]/.test(e.name),
-            )
-            .slice(0, 15)
-            .map((e) => [
-              sudo +
-                file[1] +
-                quote((data.path === '/' ? '' : data.path) + '/' + e.name + (e.dir ? '/' : '')),
-              e.dir ? '远程目录' : '远程文件',
-            ])
-          if (alive) more(rows)
+          .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
+          .slice(0, 12)
+          .map((e) => [
+            input + quote(e.name.slice(prefix.length) + (e.dir ? '/' : '')),
+            e.dir ? '远程目录' : '远程文件',
+          ])
+      }
+      const dyn =
+        /^(docker (?:logs (?:-f |--tail \d+ )?|exec -it |inspect |restart )|systemctl (?:status|restart|reload) |journalctl -u )([\w@.-]*)$/.exec(
+          cmd,
+        )
+      if (!dyn) return []
+      const kind = cmd.startsWith('docker') ? 'containers' : 'services'
+      let entry = cache.get(kind)
+      if (!entry || Date.now() - entry.time > 15000) {
+        entry = { time: Date.now(), items: await shell.call('names', id, kind) }
+        cache.set(kind, entry)
+      }
+      return entry.items
+        .filter((n) => n.startsWith(dyn[2]))
+        .map((n) => [
+          sudo + dyn[1] + n + (cmd.startsWith('docker exec') ? ' sh' : ''),
+          kind === 'containers' ? '运行中容器' : '系统服务',
+        ])
+    }
+    function update(manual = false) {
+      if (!armed) return
+      const state = prompt(term)
+      const stamp = ++version
+      window.clearTimeout(timer)
+      if (!state || (!state.value && !manual) || document.activeElement !== term.textarea) {
+        show()
+        return
+      }
+      const { value, cwd } = state
+      if (!manual && expected !== undefined && expected !== value.length) {
+        show()
+        return
+      }
+      expected = undefined
+      const sudo = value.startsWith('sudo ') ? 'sudo ' : ''
+      const prefix = value.slice(sudo.length)
+      const local: Hint[] = [
+        ...history.filter((c) => c.startsWith(value)).map((c) => [c, '本次会话'] as Hint),
+        ...catalog.filter(([c]) => c.startsWith(prefix)).map(([c, h]) => [sudo + c, h] as Hint),
+      ]
+      function display(extra: Hint[]) {
+        if (stamp !== version || prompt(term)?.value !== value) return
+        const seen = new Set<string>()
+        const rows = [...extra, ...local]
+          .filter(([cmd]) => cmd.startsWith(value) && cmd !== value && !seen.has(cmd) && seen.add(cmd))
+          .slice(0, 7)
+        if (!rows.length) {
+          show()
           return
         }
-        const dyn =
-          /^(docker (?:logs (?:-f |--tail \d+ )?|exec -it |inspect |restart )|systemctl (?:status|restart|reload) |journalctl -u )([\w@.-]*)$/.exec(
-            prefix,
-          )
-        if (!dyn) return
-        const kind = prefix.startsWith('docker') ? 'containers' : 'services'
-        let entry = cache.current.get(kind)
-        if (!entry || Date.now() - entry.time > 15000) {
-          entry = { time: Date.now(), items: await call('names', id, kind) }
-          cache.current.set(kind, entry)
-        }
-        if (alive)
-          more(
-            entry.items
-              .filter((n) => n.startsWith(dyn[2]))
-              .map((n) => [
-                sudo + dyn[1] + n + (prefix.startsWith('docker exec') ? ' sh' : ''),
-                kind === 'containers' ? '正在运行的容器' : '远程服务',
-              ]),
-          )
-      } catch {
-        /* Remote completion is optional. */
+        const r = screen.getBoundingClientRect(),
+          bounds = box.getBoundingClientRect()
+        const rowH = r.height / term.rows
+        const y = r.top - bounds.top + term.buffer.active.cursorY * rowH
+        const below = bounds.height - y - rowH - 11
+        const above = below < Math.min(rows.length * 32 + 10, 195) && y - 9 > below
+        const left = Math.max(
+          6,
+          Math.min(
+            bounds.width - 466,
+            r.left - bounds.left + (term.buffer.active.cursorX * r.width) / term.cols - 16,
+          ),
+        )
+        show({
+          value,
+          rows,
+          pos: 0,
+          left,
+          top: above ? y - 4 : y + rowH + 4,
+          above,
+          max: Math.max(35, Math.floor(above ? y - 9 : below)),
+        })
       }
-    }, 220)
-    return () => {
-      alive = false
-      clearTimeout(timer)
+      display([])
+      timer = window.setTimeout(() => {
+        void dynamic(value, cwd)
+          .then((extra) => {
+            if (extra.length) display(extra)
+          })
+          .catch(() => {})
+      }, 160)
     }
-  }, [value, id, folder])
-  const matches: Hint[] = [
-    ...history.filter((c) => c.startsWith(value)).map((c) => [c, '本次会话'] as Hint),
-    ...extra,
-    ...catalog
-      .filter(([cmd]) => prefix && cmd.startsWith(prefix))
-      .map(([cmd, h]) => [sudo + cmd, h] as Hint),
-  ]
-  const seen = new Set<string>()
-  const visible =
-    hide || !focused
-      ? []
-      : matches.filter(([c]) => c !== value && !seen.has(c) && seen.add(c)).slice(0, 7)
-  const chosen = visible[pos] ?? visible[0]
-  function accept(cmd: string) {
-    set(cmd)
-    select(0)
-    close(!cmd.endsWith(' ') && !cmd.endsWith('/'))
-    input.current?.focus()
-  }
-  function run() {
-    if (!value.trim() || !online || /[\x00-\x1f\x7f]/.test(value)) return
-    if (!/password|secret|token|passwd|api.key|authorization|=|--key| -p\S/i.test(value))
-      push([value, ...history.filter((x) => x !== value)].slice(0, 80))
-    send(value + '\r')
-    set('')
-    select(0)
-    close(true)
-    focus()
-  }
+    function accept(i: number) {
+      const cmd = menu?.rows[i]?.[0]
+      if (!menu || !cmd || prompt(term)?.value !== menu.value || !cmd.startsWith(menu.value)) {
+        dismiss()
+        return
+      }
+      const suffix = cmd.slice(menu.value.length)
+      dismiss()
+      if (!suffix || /[\x00-\x1f\x7f]/.test(suffix)) return
+      armed = cmd.endsWith(' ') || cmd.endsWith('/')
+      if (armed) expected = cmd.length
+      shell.write(id, suffix)
+      term.focus()
+    }
+    const typed = term.onData((d) => {
+      if (d === '\r') {
+        const cmd = prompt(term)?.value
+        if (cmd && catalog.some(([c]) => cmd === c)) {
+          const i = history.indexOf(cmd)
+          if (i >= 0) history.splice(i, 1)
+          history.unshift(cmd)
+        }
+      }
+      const length = expected ?? prompt(term)?.value.length
+      dismiss()
+      armed = d === '\x7f' || /^[^\x00-\x1f\x7f]+$/.test(d)
+      if (armed && length !== undefined) expected = Math.max(0, length + (d === '\x7f' ? -1 : d.length))
+    })
+    const parsed = term.onWriteParsed(() => update())
+    const resized = term.onResize(dismiss)
+    const scrolled = term.onScroll(dismiss)
+    function key(e: KeyboardEvent) {
+      if (e.isComposing || e.altKey || e.shiftKey || e.metaKey) return
+      if (e.ctrlKey && e.code === 'Space' && prompt(term)) {
+        armed = true
+        update(true)
+      } else if (e.ctrlKey || !menu) return
+      else if (e.key === 'Escape') dismiss()
+      else if (e.key === 'Tab') accept(menu.pos)
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        version++
+        show({
+          ...menu,
+          pos: (menu.pos + (e.key === 'ArrowDown' ? 1 : -1) + menu.rows.length) % menu.rows.length,
+        })
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    el.addEventListener('keydown', key, true)
+    el.addEventListener('focusout', dismiss)
+    el.addEventListener('pointerdown', dismiss)
+    pick.current = accept
+    return () => {
+      version++
+      window.clearTimeout(timer)
+      typed.dispose()
+      parsed.dispose()
+      resized.dispose()
+      scrolled.dispose()
+      el.removeEventListener('keydown', key, true)
+      el.removeEventListener('focusout', dismiss)
+      el.removeEventListener('pointerdown', dismiss)
+      pick.current = undefined
+    }
+  }, [term, id])
+  if (!view) return null
   return (
-    <div className="command">
-      {visible.length > 0 && (
-        <div className="hints" role="listbox" aria-label="命令提示">
-          {visible.map((r, i) => (
-            <button
-              key={r[0]}
-              role="option"
-              aria-selected={chosen === r}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseMove={() => select(i)}
-              onClick={() => accept(r[0])}
-            >
-              {r[1] === '本次会话' ? <History16Regular /> : <ChevronRight16Regular />}
-              <code>
-                {r[0].startsWith(value) ? (
-                  <>
-                    <span>{value}</span>
-                    {r[0].slice(value.length)}
-                  </>
-                ) : (
-                  r[0]
-                )}
-              </code>
-              <small>{r[1]}</small>
-              <kbd>{r === chosen ? 'Tab' : ''}</kbd>
-            </button>
-          ))}
-        </div>
-      )}
-      <ChevronRight16Regular />
-      <input
-        ref={input}
-        spellCheck={false}
-        value={value}
-        disabled={!online}
-        aria-label="命令输入"
-        placeholder="输入命令，Tab 补全，Enter 发送  ·  Ctrl+K"
-        onChange={(e) => {
-          set(e.target.value)
-          close(false)
-          select(0)
-        }}
-        onFocus={() => {
-          active(true)
-          close(false)
-        }}
-        onBlur={() => active(false)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
-          if (e.key === 'Escape') {
-            close(true)
-            focus()
-          }
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            run()
-          }
-          if (e.key === 'Tab' && chosen && !e.shiftKey) {
-            e.preventDefault()
-            accept(chosen[0])
-          }
-          if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
-            e.preventDefault()
-            if (hide) {
-              close(false)
-              select(0)
-            } else if (visible.length)
-              select((pos + (e.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length)
-          }
-        }}
-      />
-      <button className="ico" title="发送到当前终端" onClick={run}>
-        <ArrowEnterLeft20Regular />
-      </button>
+    <div
+      className="hints"
+      role="listbox"
+      aria-label="命令提示"
+      style={{
+        left: view.left,
+        top: view.top,
+        maxHeight: view.max,
+        transform: view.above ? 'translateY(-100%)' : undefined,
+      }}
+    >
+      {view.rows.map(([cmd, desc], i) => (
+        <button
+          type="button"
+          key={cmd}
+          role="option"
+          ref={i === view.pos ? selected : undefined}
+          aria-selected={i === view.pos}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => pick.current?.(i)}
+        >
+          {desc === '本次会话' ? (
+            <History16Regular />
+          ) : desc === '远程目录' ? (
+            <Folder16Regular />
+          ) : desc === '远程文件' ? (
+            <Document16Regular />
+          ) : desc === '运行中容器' ? (
+            <Box16Regular />
+          ) : (
+            <ChevronRight16Regular />
+          )}
+          <code title={cmd}>
+            <span>{view.value}</span>
+            {cmd.slice(view.value.length)}
+          </code>
+          <small>{desc}</small>
+          <kbd>{i === view.pos ? 'Tab' : ''}</kbd>
+        </button>
+      ))}
     </div>
   )
 }

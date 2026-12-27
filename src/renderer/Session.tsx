@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
@@ -7,7 +8,14 @@ import { Button, Spinner } from '@fluentui/react-components'
 import {
   ArrowUp16Regular,
   ArrowClockwise16Regular,
-  Folder20Regular,
+  Folder16Filled,
+  Home16Regular,
+  Eye16Regular,
+  EyeOff16Regular,
+  DocumentSettings16Regular,
+  Code16Regular,
+  ChevronRight16Regular,
+  WindowConsoleRegular,
   Document16Regular,
   Dismiss16Regular,
   Save16Regular,
@@ -16,7 +24,6 @@ import {
   BranchCompare16Regular,
   LockClosed16Regular,
   Image20Regular,
-  Lightbulb16Regular,
 } from '@fluentui/react-icons'
 import { Commands } from './Commands'
 import { night } from './night'
@@ -38,13 +45,23 @@ export function Session({
   profile,
   active,
   pending,
+  warning,
 }: {
   id: string
   profile: Profile
   active: boolean
   pending: boolean
+  warning?: string
 }) {
-  const { art, toggle, setDirty, disconnect } = useApp()
+  const { setDirty, disconnect } = useApp()
+  const [home, setHome] = useState(''),
+    [hidden, reveal] = useState(false),
+    [editing, editPath] = useState(false)
+  const [art, toggle] = useState(localStorage.getItem('terminalArt') === 'true')
+  const [notice, notify] = useState('')
+  useEffect(() => {
+    if (warning) notify(warning)
+  }, [warning])
   const [online, status] = useState(true),
     [folder, show] = useState<Listing>({ path: '', entries: [] }),
     [path, address] = useState(''),
@@ -56,7 +73,7 @@ export function Session({
     [writing, busy] = useState(false),
     [loading, wait] = useState(false)
   const [search, find] = useState(false),
-    [smart, mode] = useState(true),
+    [smart, mode] = useState(localStorage.getItem('hints') !== 'false'),
     [msg, tell] = useState('')
   const mount = useRef<HTMLDivElement>(null),
     terminal = useRef<Terminal>(null),
@@ -82,6 +99,7 @@ export function Session({
       report('')
       const result = await api.call('list', id, dir)
       if (n === listSeq.current) {
+        if (dir === '.' && !home) setHome(result.path)
         show(result)
         address(result.path)
       }
@@ -98,7 +116,9 @@ export function Session({
     const t = (terminal.current = new Terminal({
       fontFamily: 'JetBrains Mono, Consolas, monospace',
       fontSize: 14,
-      lineHeight: 1.28,
+      lineHeight: 1.38,
+      cursorStyle: 'bar',
+      cursorWidth: 2,
       allowTransparency: true,
       cursorBlink: true,
       scrollback: 8000,
@@ -107,7 +127,10 @@ export function Session({
         foreground: '#dce0ec',
         cursor: '#b2cbff',
         selectionBackground: '#505c85',
-        green: '#aad3ac',
+        green: '#a3d6b0',
+        brightGreen: '#8edcb4',
+        brightBlue: '#95baff',
+        brightWhite: '#eef1f7',
         blue: '#92b6f4',
         yellow: '#edc494',
         cyan: '#92d4da',
@@ -156,18 +179,6 @@ export function Session({
     const t = terminal.current!
     api.resize(id, t.cols, t.rows)
     if (!current) t.focus()
-    const shortcut = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'k' && !e.altKey) {
-        e.preventDefault()
-        e.stopPropagation()
-        mode(true)
-        requestAnimationFrame(() =>
-          mount.current?.closest('.console')?.querySelector<HTMLInputElement>('.command input')?.focus(),
-        )
-      }
-    }
-    window.addEventListener('keydown', shortcut, true)
-    return () => window.removeEventListener('keydown', shortcut, true)
   }, [active, pending, current?.base.path])
   function select(name: string) {
     selection.current++
@@ -244,35 +255,74 @@ export function Session({
       busy(false)
     }
   }
+  const tools = document.getElementById('session-tools')
+  const segments = folder.path.split('/').filter(Boolean)
+  const hasDotfiles = folder.entries.some((e) => e.name.startsWith('.'))
   return (
     <section className="session" hidden={!active}>
-      <div className="bar">
-        <button className="ico" title="切换远程文件" onClick={() => setRail(!rail)}>
-          <PanelLeft20Regular />
-        </button>
-        <button className={'text ' + (!current ? 'selected' : '')} onClick={() => select('')}>
-          终端
-        </button>
-        <div className="files">
-          {docs.map((p) => (
-            <div className={'tab ' + (p === current ? 'selected' : '')} key={p.base.path}>
-              <button title={p.base.path} disabled={writing} onClick={() => select(p.base.path)}>
-                {p.base.path.split('/').pop()}
-                {p.draft !== p.base.content ? ' •' : ''}
-              </button>
-              <button className="ico" onClick={() => closeFile(p)}>
-                <Dismiss16Regular />
-              </button>
-            </div>
-          ))}
+      {active &&
+        tools &&
+        createPortal(
+          <>
+            <button
+              className="ico"
+              title="切换远程文件"
+              aria-pressed={rail}
+              onClick={() => setRail(!rail)}
+            >
+              <PanelLeft20Regular />
+            </button>
+            <button
+              className="ico"
+              title="切换终端背景"
+              aria-pressed={art}
+              onClick={() => {
+                toggle(!art)
+                localStorage.setItem('terminalArt', String(!art))
+              }}
+            >
+              <Image20Regular />
+            </button>
+            <button
+              className="ico"
+              title="查找终端输出"
+              aria-pressed={search}
+              onClick={() => find(!search)}
+            >
+              <Search20Regular />
+            </button>
+          </>,
+          tools,
+        )}
+      {docs.length > 0 && (
+        <div className="bar">
+          <button className={'text ' + (!current ? 'selected' : '')} onClick={() => select('')}>
+            <WindowConsoleRegular fontSize={16} />
+            终端
+          </button>
+          <div className="files">
+            {docs.map((p) => (
+              <div className={'tab ' + (p === current ? 'selected' : '')} key={p.base.path}>
+                <button title={p.base.path} disabled={writing} onClick={() => select(p.base.path)}>
+                  {p.base.path.split('/').pop()}
+                  {p.draft !== p.base.content ? ' •' : ''}
+                </button>
+                <button className="ico" onClick={() => closeFile(p)}>
+                  <Dismiss16Regular />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
-        <button className="ico" title="切换背景" onClick={toggle}>
-          <Image20Regular />
-        </button>
-        <button className="ico" title="查找终端输出" onClick={() => find(!search)}>
-          <Search20Regular />
-        </button>
-      </div>
+      )}
+      {notice && (
+        <div className="error" role="alert">
+          {notice}
+          <button className="ico" title="关闭提示" onClick={() => notify('')}>
+            <Dismiss16Regular />
+          </button>
+        </div>
+      )}
       {error && (
         <div className="error">
           {error}
@@ -283,12 +333,15 @@ export function Session({
       )}
       <div className="body">
         <Allotment>
-          <Allotment.Pane visible={rail} minSize={172} preferredSize={234} maxSize={450}>
+          <Allotment.Pane visible={rail} minSize={206} preferredSize={227} maxSize={450}>
             <aside>
               <div className="bar">
                 <strong>远程文件</strong>
                 <div className="grow" />
                 {loading && <Spinner size="tiny" />}
+                <button className="ico" title="主目录" onClick={() => list('.')}>
+                  <Home16Regular />
+                </button>
                 <button className="ico" title="上一级" onClick={() => list(folder.path + '/..')}>
                   <ArrowUp16Regular />
                 </button>
@@ -296,22 +349,69 @@ export function Session({
                   <ArrowClockwise16Regular />
                 </button>
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  list(path)
-                }}
-              >
-                <input
-                  aria-label="远程目录"
-                  value={path}
-                  onChange={(e) => address(e.target.value)}
-                  placeholder="输入目录后回车"
-                />
-              </form>
+              {editing ? (
+                <form
+                  className="dir-edit"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    editPath(false)
+                    list(path)
+                  }}
+                >
+                  <input
+                    autoFocus
+                    onFocus={(e) => e.target.select()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') editPath(false)
+                    }}
+                    onBlur={() => editPath(false)}
+                    aria-label="远程目录"
+                    value={path}
+                    onChange={(e) => address(e.target.value)}
+                    placeholder="输入目录后回车"
+                  />
+                </form>
+              ) : (
+                <div className="crumbs">
+                  <button onClick={() => list('/')} title="根目录">
+                    /
+                  </button>
+                  {segments.slice(-2).map((name, i, parts) => {
+                    const target =
+                      '/' + segments.slice(0, segments.length - parts.length + i + 1).join('/')
+                    return (
+                      <span key={target}>
+                        {(i > 0 || parts.length < segments.length) && <ChevronRight16Regular />}
+                        <button
+                          title={target}
+                          onClick={() => {
+                            if (target === folder.path) {
+                              address(target)
+                              editPath(true)
+                            } else void list(target)
+                          }}
+                        >
+                          {name}
+                        </button>
+                      </span>
+                    )
+                  })}
+                  <button
+                    className="edit-path"
+                    aria-label="编辑远程目录"
+                    title="编辑远程目录"
+                    onClick={() => {
+                      address(folder.path)
+                      editPath(true)
+                    }}
+                  >
+                    …
+                  </button>
+                </div>
+              )}
               <div className="entries">
                 {folder.entries
-                  .slice()
+                  .filter((e) => !hidden || !e.name.startsWith('.'))
                   .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
                   .map((e) => {
                     const full = (folder.path === '/' ? '' : folder.path) + '/' + e.name
@@ -322,12 +422,26 @@ export function Session({
                         title={e.name + (e.link ? '（符号链接）' : '')}
                         onClick={() => (e.dir ? list(full) : open(full))}
                       >
-                        {e.dir ? <Folder20Regular /> : <Document16Regular />}
+                        {e.dir ? (
+                          <Folder16Filled className="folder-icon" />
+                        ) : /\.(sh|py|js|json|yaml|yml|ts)$/.test(e.name) ? (
+                          <Code16Regular className="code-icon" />
+                        ) : /^\.|\.(conf|ini|toml)$/.test(e.name) ? (
+                          <DocumentSettings16Regular />
+                        ) : (
+                          <Document16Regular />
+                        )}
                         <span>{e.name}</span>
                       </button>
                     )
                   })}
               </div>
+              {(hasDotfiles || hidden) && (
+                <button className="show-dot" onClick={() => reveal(!hidden)}>
+                  {hidden ? <EyeOff16Regular /> : <Eye16Regular />}
+                  {hidden ? '显示隐藏文件' : '隐藏以 . 开头的文件'}
+                </button>
+              )}
             </aside>
           </Allotment.Pane>
           <Allotment.Pane minSize={380}>
@@ -409,14 +523,8 @@ export function Session({
                     />
                   )}
                   <div className="term" ref={mount} />
-                  {smart && (
-                    <Commands
-                      id={id}
-                      folder={folder}
-                      send={(d) => api.write(id, d)}
-                      focus={() => terminal.current?.focus()}
-                      online={online && !pending}
-                    />
+                  {smart && active && online && !pending && terminal.current && (
+                    <Commands id={id} folder={folder} home={home} term={terminal.current} />
                   )}
                 </div>
               </Allotment.Pane>
@@ -430,9 +538,18 @@ export function Session({
         <span>{pending ? '连接中' : online ? '已连接' : '已断开'}</span>
         <div className="grow" />
         {msg}
-        <button className="text" onClick={() => mode(!smart)}>
-          <Lightbulb16Regular />
-          {smart ? '命令提示' : '开启提示'}
+        <button
+          className="text smart"
+          role="switch"
+          aria-checked={smart}
+          title="直接在终端输入，Tab 补全 · Esc 收起 · Ctrl+空格 唤起"
+          onClick={() => {
+            mode(!smart)
+            localStorage.setItem('hints', String(!smart))
+            terminal.current?.focus()
+          }}
+        >
+          命令提示 <i />
         </button>
         UTF-8
       </footer>
