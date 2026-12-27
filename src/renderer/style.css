@@ -532,10 +532,18 @@ main {
   margin: 11px 9px 4px 16px;
   user-select: text;
 }
-.app[data-theme='onyx'] {
-  --hover: #66efa9;
-  --pressed: #20c87c;
-  --onAction: #071c12;
+.app[data-theme='onyx'] .login {
+  --active: #599dff;
+  --action: #245ec1;
+  --hover: #2d6acd;
+  --pressed: #194d9f;
+  --onAction: #fff;
+  --colorCompoundBrandBackground: var(--action);
+  --colorCompoundBrandBackgroundHover: var(--hover);
+  --colorCompoundBrandBackgroundPressed: var(--pressed);
+}
+.app[data-theme='onyx'] .brand svg {
+  color: var(--blue);
 }
 .app[data-theme='onyx'] :is(.hints code, .prediction, .entry, .crumbs button) {
   font-weight: 500;
