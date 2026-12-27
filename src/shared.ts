@@ -13,6 +13,29 @@ export type Connected = { profile: Profile; warning?: string }
 export type Entry = { name: string; dir: boolean; link: boolean; size: number }
 export type Listing = { path: string; entries: Entry[] }
 export type Doc = { path: string; content: string; hash: string }
+export type FigArg = {
+  values?: string[]
+  path?: 'filepaths' | 'folders'
+  variadic?: boolean
+  optional?: boolean
+}
+export type FigFlag = {
+  names: string[]
+  arg?: FigArg
+  repeat?: boolean
+  persistent?: boolean
+  separator?: '='
+}
+export type FigNode = {
+  names: string[]
+  sub?: FigNode[]
+  args?: FigArg[]
+  flags?: FigFlag[]
+  link?: string
+}
+export type QueryKind =
+  'containers' | 'allContainers' | 'services' | 'images' | 'branches' | 'remotes' | 'scripts'
+export type NameQuery = { kind: QueryKind; cwd: string }
 export type RequestMap = {
   theme: [[boolean], void]
   profiles: [[], Profile[]]
@@ -23,7 +46,8 @@ export type RequestMap = {
   list: [[string, string], Listing]
   read: [[string, string], Doc]
   save: [[string, Doc], Doc]
-  names: [[string, 'containers' | 'services'], string[]]
+  names: [[string, NameQuery], string[]]
+  fig: [[string], FigNode | null]
 }
 export type EventData = { id: string; type: 'data' | 'closed' | 'ready'; data: string | Uint8Array }
 export type Bridge = {

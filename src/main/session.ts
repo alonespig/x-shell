@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import { promisify } from 'node:util'
-import type { Doc, Login } from '../shared'
+import type { Doc, Login, NameQuery } from '../shared'
 
 const port = process.parentPort
 const ssh = new Client()
@@ -170,11 +170,42 @@ async function save(f: SFTPWrapper, doc: Doc) {
     if (created) f.unlink(tmp, () => {})
   }
 }
-function names(kind: string) {
-  const command =
-    kind === 'containers'
-      ? "docker ps --format '{{.Names}}'"
-      : 'systemctl list-units --type=service --plain --no-legend --no-pager'
+async function names({ kind, cwd }: NameQuery) {
+  // Only fixed, read-only operations. Never evaluate input or third-party spec scripts.
+  const valid = (x: string) => /^[a-zA-Z0-9_][a-zA-Z0-9_@./:+-]{0,180}$/.test(x)
+  let command: string
+  switch (kind) {
+    case 'containers':
+      command = "docker ps --format '{{.Names}}'"
+      break
+    case 'allContainers':
+      command = "docker ps -a --format '{{.Names}}'"
+      break
+    case 'images':
+      command = "docker image ls --format '{{.Repository}}:{{.Tag}}'"
+      break
+    case 'services':
+      command = 'systemctl list-units --type=service --plain --no-legend --no-pager'
+      break
+    case 'branches':
+    case 'remotes':
+      if (!/^\/[a-zA-Z0-9_. /+-]{0,600}$/.test(cwd)) return []
+      command =
+        "git --no-pager -C '" +
+        cwd +
+        "' " +
+        (kind === 'branches' ? "for-each-ref --format='%(refname:short)' refs/heads" : 'remote')
+      break
+    case 'scripts': {
+      if (!posix.isAbsolute(cwd)) return []
+      const { content } = await read(await sftp(), posix.join(cwd, 'package.json'))
+      return Object.keys(JSON.parse(content).scripts ?? {})
+        .filter(valid)
+        .slice(0, 500)
+    }
+    default:
+      return []
+  }
   return new Promise<string[]>((resolve, reject) => {
     ssh.exec(command, (err, ch) => {
       if (err) return reject(err)
@@ -194,7 +225,7 @@ function names(kind: string) {
           out
             .split(/\r?\n/)
             .map((line) => line.trim().split(/\s/)[0])
-            .filter((x) => /^[a-zA-Z0-9_][a-zA-Z0-9_@.-]*$/.test(x))
+            .filter(valid)
             .slice(0, 500),
         )
       })

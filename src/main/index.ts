@@ -9,6 +9,7 @@ import {
   type UtilityProcess,
 } from 'electron'
 import { DatabaseSync } from 'node:sqlite'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Profile, Login, Connected } from '../shared'
@@ -175,6 +176,18 @@ function connect(id: string, arg: Login) {
   })
 }
 
+const figDir = join(__dirname, '../fig')
+let figIndex: Record<string, number> | undefined
+async function fig(name: string) {
+  const index = (figIndex ??= JSON.parse(await readFile(join(figDir, 'index.json'), 'utf8')) as Record<
+    string,
+    number
+  >)
+  if (!name)
+    return { names: Object.keys(index).filter((k) => !k.includes('/') && /^[a-zA-Z0-9]/.test(k)) }
+  if (!Object.hasOwn(index, name)) return null
+  return JSON.parse(await readFile(join(figDir, index[name] + '.json'), 'utf8'))
+}
 app.whenReady().then(() => {
   db = new DatabaseSync(join(app.getPath('userData'), 'connections.sqlite'))
   db.exec(
@@ -219,6 +232,8 @@ app.whenReady().then(() => {
   ipcMain.handle('request', async (e, method, id, arg) => {
     if (e.senderFrame !== win.webContents.mainFrame) throw Error('无效请求')
     switch (method) {
+      case 'fig':
+        return fig(id)
       case 'theme':
         win.setTitleBarOverlay(
           id === true

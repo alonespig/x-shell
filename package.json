@@ -1,7 +1,7 @@
 {
   "name": "x-shell-desktop",
   "productName": "X-Shell",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "SSH terminal and remote configuration editor",
   "author": "X-Shell",
@@ -12,7 +12,8 @@
     "build": "npm run check && electron-vite build",
     "dist": "npm run build && electron-builder --win nsis --x64",
     "prebuild": "install-electron",
-    "predev": "install-electron"
+    "predev": "install-electron && node build/fig.mjs",
+    "postbuild": "node build/fig.mjs"
   },
   "build": {
     "appId": "app.xshell.desktop",
@@ -41,6 +42,10 @@
     "electronDist": "node_modules/electron/dist",
     "extraResources": [
       {
+        "from": "node_modules/@withfig/autocomplete/LICENSE",
+        "to": "licenses/Fig.txt"
+      },
+      {
         "from": "node_modules/monaco-editor/ThirdPartyNotices.txt",
         "to": "licenses/Monaco-Notices.txt"
       },
@@ -62,26 +67,27 @@
     "ssh2": "^2.0.0"
   },
   "devDependencies": {
+    "@fluentui/react-components": "^9.75.3",
+    "@fluentui/react-icons": "^2.0.348",
+    "@fontsource/jetbrains-mono": "^6.0.0",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/ssh2": "^1.15.6",
     "@vitejs/plugin-react": "^5.2.0",
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
-    "electron-vite": "^6.0.0",
-    "typescript": "^5.9.3",
-    "vite": "^7.3.8",
-    "@fluentui/react-components": "^9.75.3",
-    "@fluentui/react-icons": "^2.0.348",
-    "@fontsource/jetbrains-mono": "^6.0.0",
+    "@withfig/autocomplete": "2.692.3",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^6.0.0",
     "allotment": "^1.20.6",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
     "monaco-editor": "^0.58.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
     "zustand": "^5.1.1"
   }
 }

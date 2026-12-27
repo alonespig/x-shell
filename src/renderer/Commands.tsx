@@ -7,6 +7,9 @@ import {
   Box16Regular,
 } from '@fluentui/react-icons'
 import type { Terminal } from '@xterm/xterm'
+import { figSuggestions } from './fig'
+import { remoteSuggestions } from './remote'
+import { remember, predict } from './history'
 import { options } from './options'
 import { catalog, type Hint } from './catalog'
 import type { Listing } from '../shared'
@@ -27,6 +30,9 @@ function prompt(t: Terminal) {
     if (!line) return
     text = line.translateToString(false) + text
   }
+  return parseLine(text)
+}
+function parseLine(text: string) {
   const match =
     /^(?:\([^\r\n)]{1,48}\) )?(?:([\w.-]+@[\w.-]+):([^$#\r\n]*)|(?:\[[^\r\n\]]+\]|[\w.-]+@[\w.-]+(?: [^%$#]*)?|(?:bash|sh)-[\d.]+|[~\/][^$#]*)?)[$#%❯➜] ([^\r\n]*)$/u.exec(
       text,
@@ -44,17 +50,17 @@ type View = {
   above: boolean
   max: number
   line: number
+  ghost?: { left: number; top: number; height: number; text: string }
 }
 const shell = window.shell
-function quote(name: string) {
-  return /^[a-zA-Z0-9_@+./:-]+$/.test(name) ? name : "'" + name.replaceAll("'", "'\\''") + "'"
-}
 export function Commands({
   term,
+  historyKey,
   id,
   home,
   folder,
 }: {
+  historyKey: string
   term: Terminal
   id: string
   home: string
@@ -79,12 +85,10 @@ export function Commands({
     // Only a length, never the text of pending keystrokes. A delayed partial
     // echo must not offer a completion for an earlier prefix.
     let expected: number | undefined
-    const history: string[] = []
+    let submitted: { row: number; length: number; prefix: string; time: number } | undefined
     let expiry: number | undefined
     let lastQuery = ''
-    const cache = new Map<string, { time: number; items: string[] }>()
-    const pending = new Map<string, Promise<string[]>>()
-    const directories = new Map<string, { time: number; data: Listing }>()
+    const dynamic = remoteSuggestions(id)
     function show(v?: View) {
       if (!v && !menu) return
       menu = v
@@ -106,95 +110,7 @@ export function Commands({
       window.clearTimeout(expiry)
       if (menu) expiry = window.setTimeout(() => show(), ms)
     }
-    function dynamic(
-      input: string,
-      cwd: string,
-      context: ReturnType<typeof options>,
-    ): { rows: Hint[] } | { load: () => Promise<Hint[]> } {
-      const sudo = input.startsWith('sudo ') ? 'sudo ' : ''
-      const cmd = input.slice(sudo.length)
-      const file =
-        /^((?:cd|cat|ls|less|tail|vim|nano|head|stat|du) (?:-[\w]+ (?:\d+ )?)?)([\w@+./:~-]*)$/.exec(cmd)
-      if (file) {
-        const typed = file[2],
-          base = typed.slice(0, typed.lastIndexOf('/') + 1)
-        const { folder, home } = dir.current
-        if (!home && (cwd.startsWith('~') || base.startsWith('~/'))) return { rows: [] }
-        const current = cwd.startsWith('/')
-          ? cwd
-          : cwd === '~' || cwd.startsWith('~/')
-            ? home + cwd.slice(1)
-            : folder.path
-        const path = base.startsWith('/')
-          ? base
-          : base.startsWith('~/')
-            ? home + base.slice(1)
-            : current + '/' + base
-        if (!path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path)) return { rows: [] }
-        const key = path.replace(/\/+$/, '') || '/'
-        const prefix = typed.slice(base.length)
-        const matches = (data: Listing): Hint[] =>
-          data.entries
-            .filter(
-              (e) =>
-                e.name.startsWith(prefix) &&
-                (!cmd.startsWith('cd ') || e.dir) &&
-                !e.link &&
-                !/[\x00-\x1f\x7f]/.test(e.name) &&
-                (!e.name.startsWith('.') || prefix.startsWith('.')),
-            )
-            .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
-            .slice(0, 12)
-            .map((e) => [
-              input + quote(e.name.slice(prefix.length) + (e.dir ? '/' : '')),
-              e.dir ? '远程目录' : '远程文件',
-            ])
-        if (key === folder.path) return { rows: matches(folder) }
-        const cached = directories.get(key)
-        if (cached && Date.now() - cached.time < 3000) return { rows: matches(cached.data) }
-        return {
-          load: async () => {
-            const data = await shell.call('list', id, key)
-            if (directories.size >= 8) directories.clear()
-            directories.set(key, { time: Date.now(), data })
-            return matches(data)
-          },
-        }
-      }
-      const dyn =
-        /^(docker (?:exec -it |inspect |restart )|systemctl (?:restart|reload) )([\w@.-]*)$/.exec(cmd)
-      const prefix = dyn?.[2] ?? context.prefix
-      const kind = dyn ? (cmd.startsWith('docker') ? 'containers' : 'services') : context.target
-      if (!kind || prefix === undefined || !/^[\w@.-]*$/.test(prefix)) return { rows: [] }
-      const start = input.slice(0, input.length - prefix.length)
-      const matches = (items: string[]): Hint[] =>
-        items
-          .filter((n) => n.startsWith(prefix))
-          .slice(0, 10)
-          .map((n) => [
-            start + n + (cmd.startsWith('docker exec') ? ' sh' : ''),
-            kind === 'containers' ? '运行中容器' : '系统服务',
-          ])
-      const entry = cache.get(kind)
-      if (entry && Date.now() - entry.time < 15000) return { rows: matches(entry.items) }
-      return {
-        load: async () => {
-          let request = pending.get(kind)
-          if (!request) {
-            request = shell
-              .call('names', id, kind)
-              .then((items) => {
-                cache.set(kind, { time: Date.now(), items })
-                return items
-              })
-              .finally(() => pending.delete(kind))
-            pending.set(kind, request)
-          }
-          return matches(await request)
-        },
-      }
-    }
-    function update(manual = false) {
+    async function update(manual = false) {
       if (!armed) return
       const state = prompt(term)
       if (!state || document.activeElement !== term.textarea) {
@@ -215,33 +131,50 @@ export function Commands({
       invalidate()
       lastQuery = query
       const stamp = version
+      const fig = await figSuggestions(value)
+      if (stamp !== version) return
       const context = options(value)
       const sudo = value.startsWith('sudo ') ? 'sudo ' : ''
       const prefix = value.slice(sudo.length)
       const local: Hint[] = [
-        ...history.filter((c) => c.startsWith(value)).map((c) => [c, '本次会话'] as Hint),
+        ...predict(historyKey, value, cwd),
         ...context.rows,
         ...catalog.filter(([c]) => c.startsWith(prefix)).map(([c, h]) => [sudo + c, h] as Hint),
       ]
       function display(extra: Hint[], loading = false) {
         if (stamp !== version || prompt(term)?.value !== value) return
         const seen = new Set<string>()
-        const rows = [...local, ...extra]
-          .filter(([cmd]) => cmd.startsWith(value) && cmd !== value && !seen.has(cmd) && seen.add(cmd))
-          .slice(0, 7)
+        const rows = [...local, ...extra, ...fig.rows]
+          .filter(([cmd]) => {
+            const key = cmd.trimEnd()
+            if (!cmd.startsWith(value) || cmd === value || seen.has(key)) return false
+            seen.add(key)
+            return true
+          })
+          .slice(0, 60)
         if (!rows.length) {
           expire(loading ? 420 : 85)
           return
         }
         window.clearTimeout(expiry)
-        if (menu && menu.line === line) {
-          show({ ...menu, value, rows, pos: 0 })
-          return
-        }
         const r = screen.getBoundingClientRect(),
           bounds = box.getBoundingClientRect()
         const rowH = r.height / term.rows
         const y = r.top - bounds.top + term.buffer.active.cursorY * rowH
+        const tail = rows[0][1] === '历史' ? rows[0][0].slice(value.length) : ''
+        const ghost =
+          tail && term.buffer.active.cursorX + tail.length < term.cols
+            ? {
+                text: tail,
+                left: r.left - bounds.left + (term.buffer.active.cursorX * r.width) / term.cols,
+                top: y,
+                height: rowH,
+              }
+            : undefined
+        if (menu && menu.line === line) {
+          show({ ...menu, value, rows, pos: 0, ghost })
+          return
+        }
         const below = bounds.height - y - rowH - 11
         // Keep the opening edge fixed for this row, even if the number of matches changes.
         const above = below < 232 && y - 9 > below
@@ -261,12 +194,13 @@ export function Commands({
           pos: 0,
           left: Math.round(left),
           line,
+          ghost,
           top: above ? y - 4 : y + rowH + 4,
           above,
-          max: Math.max(35, Math.floor(above ? y - 9 : below)),
+          max: Math.min(232, Math.max(35, Math.floor(above ? y - 9 : below))),
         })
       }
-      const source = dynamic(value, cwd, context)
+      const source = dynamic(dir.current, fig, value, cwd, context)
       if ('rows' in source) {
         display(source.rows)
         return
@@ -296,17 +230,24 @@ export function Commands({
       dismiss()
       if (!suffix || /[\x00-\x1f\x7f]/.test(suffix)) return
       armed = cmd.endsWith(' ') || cmd.endsWith('/')
-      if (armed) expected = cmd.length
+      expected = cmd.length
       shell.write(id, suffix)
       term.focus()
     }
     const typed = term.onData((d) => {
       if (d === '\r') {
-        const cmd = prompt(term)?.value
-        if (cmd && catalog.some(([c]) => cmd === c)) {
-          const i = history.indexOf(cmd)
-          if (i >= 0) history.splice(i, 1)
-          history.unshift(cmd)
+        const state = prompt(term)
+        submitted = undefined
+        if (state) {
+          if (expected === undefined || state.value.length === expected)
+            remember(historyKey, state.value, state.cwd)
+          else
+            submitted = {
+              row: term.buffer.active.baseY + term.buffer.active.cursorY,
+              length: expected,
+              prefix: state.value,
+              time: Date.now(),
+            }
         }
       }
       const length = expected ?? prompt(term)?.value.length
@@ -320,7 +261,21 @@ export function Commands({
       expire(800)
       if (length !== undefined) expected = Math.max(0, length + (erase ? -1 : d.length))
     })
-    const parsed = term.onWriteParsed(() => update())
+    const parsed = term.onWriteParsed(() => {
+      // Enter may precede the last remote echo on a slow connection.
+      if (submitted) {
+        const b = term.buffer.active
+        if (Date.now() - submitted.time > 2500 || b.type !== 'normal') submitted = undefined
+        else if (b.baseY + b.cursorY > submitted.row) {
+          // A previous, longer input can leave space cells after the submitted text.
+          const line = parseLine(b.getLine(submitted.row)?.translateToString(true).trimEnd() ?? '')
+          if (line && line.value.length === submitted.length && line.value.startsWith(submitted.prefix))
+            remember(historyKey, line.value, line.cwd)
+          submitted = undefined
+        }
+      }
+      void update()
+    })
     const resized = term.onResize(dismiss)
     const scrolled = term.onScroll(dismiss)
     function key(e: KeyboardEvent) {
@@ -330,6 +285,8 @@ export function Commands({
         update(true)
       } else if (e.ctrlKey || !menu) return
       else if (e.key === 'Escape') dismiss()
+      else if (e.key === 'ArrowRight' && menu.ghost && menu.pos === 0 && expected === undefined)
+        accept(0)
       else if (!['Tab', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
       else if (expected !== undefined || prompt(term)?.value !== menu.value) {
         dismiss()
@@ -362,49 +319,60 @@ export function Commands({
       el.removeEventListener('pointerdown', dismiss)
       pick.current = undefined
     }
-  }, [term, id])
+  }, [term, id, historyKey])
   if (!view) return null
   return (
-    <div
-      className={view.above ? 'hints above' : 'hints'}
-      role="listbox"
-      aria-label="命令提示"
-      style={{
-        left: view.left,
-        top: view.top,
-        maxHeight: view.max,
-        transform: view.above ? 'translateY(-100%)' : undefined,
-      }}
-    >
-      {view.rows.map(([cmd, desc], i) => (
-        <button
-          type="button"
-          key={cmd}
-          role="option"
-          ref={i === view.pos ? selected : undefined}
-          aria-selected={i === view.pos}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => pick.current?.(i)}
+    <>
+      {view.ghost && view.pos === 0 && (
+        <span
+          className="prediction"
+          aria-hidden
+          style={{ left: view.ghost.left, top: view.ghost.top, lineHeight: view.ghost.height + 'px' }}
         >
-          {desc === '本次会话' ? (
-            <History16Regular />
-          ) : desc === '远程目录' ? (
-            <Folder16Regular />
-          ) : desc === '远程文件' ? (
-            <Document16Regular />
-          ) : desc === '运行中容器' ? (
-            <Box16Regular />
-          ) : (
-            <ChevronRight16Regular />
-          )}
-          <code title={cmd}>
-            <span>{view.value}</span>
-            {cmd.slice(view.value.length)}
-          </code>
-          <small>{desc}</small>
-          <kbd>{i === view.pos ? 'Tab' : ''}</kbd>
-        </button>
-      ))}
-    </div>
+          {view.ghost.text}
+        </span>
+      )}
+      <div
+        className={view.above ? 'hints above' : 'hints'}
+        role="listbox"
+        aria-label="命令提示"
+        style={{
+          left: view.left,
+          top: view.top,
+          maxHeight: view.max,
+          transform: view.above ? 'translateY(-100%)' : undefined,
+        }}
+      >
+        {view.rows.map(([cmd, desc], i) => (
+          <button
+            type="button"
+            key={cmd}
+            role="option"
+            ref={i === view.pos ? selected : undefined}
+            aria-selected={i === view.pos}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => pick.current?.(i)}
+          >
+            {desc === '历史' ? (
+              <History16Regular />
+            ) : desc === '远程目录' ? (
+              <Folder16Regular />
+            ) : desc === '远程文件' ? (
+              <Document16Regular />
+            ) : desc === '运行中容器' ? (
+              <Box16Regular />
+            ) : (
+              <ChevronRight16Regular />
+            )}
+            <code title={cmd}>
+              <span>{view.value}</span>
+              {cmd.slice(view.value.length)}
+            </code>
+            <small>{desc}</small>
+            <kbd>{i === view.pos ? 'Tab' : ''}</kbd>
+          </button>
+        ))}
+      </div>
+    </>
   )
 }

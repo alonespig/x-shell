@@ -7,6 +7,7 @@ import { Allotment } from 'allotment'
 import { Button, Spinner } from '@fluentui/react-components'
 import {
   ArrowUp16Regular,
+  HistoryDismissRegular,
   ArrowClockwise16Regular,
   Folder16Filled,
   Home16Regular,
@@ -25,6 +26,7 @@ import {
   LockClosed16Regular,
   Image20Regular,
 } from '@fluentui/react-icons'
+import { scope, forget } from './history'
 import { Commands } from './Commands'
 import { night } from './night'
 import type { Listing, Doc, Profile } from '../shared'
@@ -594,7 +596,13 @@ export function Session({
                   )}
                   <div className="term" ref={mount} />
                   {smart && active && online && !pending && terminal.current && (
-                    <Commands id={id} folder={folder} home={home} term={terminal.current} />
+                    <Commands
+                      historyKey={scope(profile)}
+                      id={id}
+                      folder={folder}
+                      home={home}
+                      term={terminal.current}
+                    />
                   )}
                 </div>
               </Allotment.Pane>
@@ -609,10 +617,23 @@ export function Session({
         <div className="grow" />
         {msg}
         <button
+          className="ico"
+          title="清空此服务器账号的命令预测历史"
+          onClick={() => {
+            if (confirm('清空当前服务器账号在本次运行中记录的预测历史？')) {
+              forget(scope(profile))
+              tell('已清空预测历史')
+            }
+            terminal.current?.focus()
+          }}
+        >
+          <HistoryDismissRegular fontSize={16} />
+        </button>
+        <button
           className="text smart"
           role="switch"
           aria-checked={smart}
-          title="直接在终端输入，Tab 补全 · Esc 收起 · Ctrl+空格 唤起"
+          title="直接在终端输入，Tab 补全 · → 接受灰色预测 · Esc 收起 · Ctrl+空格 唤起"
           onClick={() => {
             mode(!smart)
             localStorage.setItem('hints', String(!smart))

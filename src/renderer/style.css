@@ -841,3 +841,20 @@ footer > svg {
 .editpane .bar {
   border-bottom: 1px solid var(--line);
 }
+
+.prediction {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre;
+  color: var(--muted);
+  opacity: 0.8;
+  font: 14px var(--mono);
+}
+.hints {
+  scrollbar-gutter: stable;
+  overflow-x: hidden;
+}
+.hints small {
+  white-space: nowrap;
+}

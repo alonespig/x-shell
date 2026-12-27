@@ -29,6 +29,7 @@ import {
   Person16Regular,
   Tag16Regular,
 } from '@fluentui/react-icons'
+import { forget, scope } from './history'
 import { Session } from './Session'
 import { Landscape } from './Landscape'
 import type { Profile, Login } from '../shared'
@@ -235,6 +236,7 @@ function App() {
                     onClick={async () => {
                       if (confirm('移除这条本地连接记录及保存的凭据？')) {
                         await api.call('remove', p.id)
+                        forget(scope(p))
                         edit()
                         void refresh()
                       }
